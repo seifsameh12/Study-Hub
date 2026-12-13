@@ -181,6 +181,7 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 /* ===================== ENGINE (pure: no DOM) ===================== */
 const Engine = (() => {
   const EPS = 1e-6;
+  const SOON = 5;                                        // exam or sub-deadline within this many days gets extra weight
   const q = h => Math.round(h * 12) / 12;               // 5-minute resolution
   const toDate = s => new Date(s + 'T12:00:00Z');
   const addDays = (s, n) => { const d = toDate(s); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
@@ -266,7 +267,7 @@ const Engine = (() => {
     return { items, chains };
   }
 
-  function simulate(state, today, stretch, relaxed, idx) {
+  function simulate(state, today, stretch, relaxed, idx, mix) {
     const { items, chains } = prepareTasks(state, today, idx);
     const exams = state.subjects.map(s => s.examDate).filter(d => d && d > today).sort();
     const end = exams.length ? exams[exams.length - 1] : addDays(today, 14);
@@ -290,6 +291,15 @@ const Engine = (() => {
       day.planned = q(day.planned + hours);
     };
 
+    /* interleaving memory: fading load per subject, plus who was studied the day before */
+    const load = {};
+    let prevDay = new Set();
+    for (const l of state.logs) {
+      const ago = diffDays(l.date, today);
+      if (ago === 1 || ago === 2) load[l.subjectId] = (load[l.subjectId] || 0) + l.minutes / 60 / (ago === 1 ? 2 : 4);
+      if (ago === 1 && l.minutes > 0) prevDay.add(l.subjectId);
+    }
+
     for (let i = 0; i < n; i++) {
       const day = days[i];
       if (i === 0) {                                   // pulled-ahead blocks go first
@@ -303,6 +313,19 @@ const Engine = (() => {
       }
       const perSubject = {};
       day.blocks.forEach(b => perSubject[b.subjectId] = (perSubject[b.subjectId] || 0) + b.hours);
+      if (mix && i === 0) for (const l of state.logs) if (l.date === today) perSubject[l.subjectId] = (perSubject[l.subjectId] || 0) + l.minutes / 60;
+
+      /* days until this subject's next exam or open sub-deadline */
+      const near = {};
+      for (const it of items) {
+        if (it.rem <= EPS) continue;
+        const d = Math.min(diffDays(day.date, it.s.examDate), it.urgentDl ? Math.max(0, diffDays(day.date, it.urgentDl.date)) : 999);
+        const id = it.t.subjectId;
+        if (near[id] === undefined || d < near[id]) near[id] = d;
+      }
+      const soon = id => near[id] <= SOON;
+      const chunk = id => soon(id) ? Math.min(3.5, Math.max(1.5, day.cap * 0.55)) : Math.min(2.5, Math.max(1.5, day.cap / 3));
+
       let guard = 200;
       while (day.left >= 0.2 && guard--) {
         let best = null, bestKey = null;
@@ -312,22 +335,40 @@ const Engine = (() => {
           if (day.date > it.hard) continue;
           if (it.t.notBefore && it.t.notBefore > day.date) continue;
           if (day.eve.length && !day.eve.includes(it.t.subjectId)) continue;
-          let cls = 1;
-          if (it.urgentDl && (diffDays(day.date, it.dlHard) <= 4 || it.dlHours > 0.35 * capBetween(i, it.dlHard))) cls = 0;
-          const sat = (perSubject[it.t.subjectId] || 0) >= 3 ? 1 : 0;
-          const key = relaxed ? [cls, sat, it.due, it.t.tier, it.s.i, it.t.order] : [cls, it.t.tier, sat, it.due, it.t.order, it.s.i];
+          const id = it.t.subjectId, used = perSubject[id] || 0;
+          let key;
+          if (mix) {
+            const critical = it.urgentDl && (diffDays(day.date, it.dlHard) <= 1 || it.dlHours > 0.7 * capBetween(i, it.dlHard));
+            const full = used >= chunk(id) - 0.25 ? 1 : 0;
+            const weight = near[id] <= 3 ? 3 : near[id] <= 7 ? 2 : 1;
+            const repeat = prevDay.has(id) && !soon(id) ? 1 : 0;
+            const score = Math.round(((load[id] || 0) + used) / weight * 4);
+            key = [critical ? 0 : 1, relaxed ? 0 : it.t.tier, full, repeat, soon(id) ? 0 : 1, score, it.due, it.t.order, it.s.i];
+          } else {
+            let cls = 1;
+            if (it.urgentDl && (diffDays(day.date, it.dlHard) <= 4 || it.dlHours > 0.35 * capBetween(i, it.dlHard))) cls = 0;
+            const sat = used >= 3 ? 1 : 0;
+            key = relaxed ? [cls, sat, it.due, it.t.tier, it.s.i, it.t.order] : [cls, it.t.tier, sat, it.due, it.t.order, it.s.i];
+          }
           if (!best || cmp(key, bestKey) < 0) { best = it; bestKey = key; }
         }
         if (!best) break;
-        const room = (perSubject[best.t.subjectId] || 0) < 3 ? 3 - (perSubject[best.t.subjectId] || 0) : 3;
+        const id = best.t.subjectId, used = perSubject[id] || 0;
+        let room;
+        if (mix) room = used < chunk(id) - 0.25 ? Math.max(chunk(id) - used, 0.5) : 1;
+        else room = used < 3 ? 3 - used : 3;
         const h = q(Math.min(best.rem, day.left, Math.max(room, 0.5)));
         if (h <= EPS) break;
         const prev = day.blocks.find(b => b.taskId === best.t.id);
         if (prev) { prev.hours = q(prev.hours + h); best.rem = q(best.rem - h); day.planned = q(day.planned + h); }
         else place(day, best, h);
         day.left = q(day.left - h);
-        perSubject[best.t.subjectId] = (perSubject[best.t.subjectId] || 0) + h;
+        perSubject[id] = used + h;
       }
+      prevDay = new Set(day.blocks.map(b => b.subjectId));
+      if (i === 0) for (const l of state.logs) if (l.date === today && l.minutes > 0) prevDay.add(l.subjectId);
+      for (const id in load) load[id] /= 2;
+      day.blocks.forEach(b => load[b.subjectId] = (load[b.subjectId] || 0) + b.hours / 2);
     }
     // first and last study day of every subject (before revision fill)
     const finish = {};
@@ -355,7 +396,7 @@ const Engine = (() => {
       const count = {};
       let i = 0;
       while (budget >= 0.45 && i < 12) {
-        const s = pool[(turn + i) % pool.length];
+        const s = i === 0 && diffDays(day.date, pool[0].examDate) <= SOON ? pool[0] : pool[(turn + i) % pool.length];
         const h = q(Math.min(eve ? Math.max(1.5, day.cap / pool.length / 2) : 1.5, budget));
         const nth = count[s.id] = (count[s.id] || 0) + 1;
         day.blocks.push({ key: `rev|${s.id}|${day.date}|${nth}`, taskId: null, subjectId: s.id, date: day.date, hours: h, rev: true, eve, kind: (nth + turn) % 2 ? 'solve' : 'review' });
@@ -367,11 +408,18 @@ const Engine = (() => {
 
   function schedule(state, today = todayStr()) {
     const idx = indexLogs(state);
-    const best = stretch => {
-      const a = simulate(state, today, stretch, false, idx);
+    const pick = (stretch, mix) => {
+      const a = simulate(state, today, stretch, false, idx, mix);
       if (a.deficit <= 0) return a;
-      const b = simulate(state, today, stretch, true, idx);
+      const b = simulate(state, today, stretch, true, idx, mix);
       return b.deficit < a.deficit - 0.05 ? Object.assign(b, { relaxed: true }) : a;
+    };
+    const onEve = p => p.days.reduce((n, d) => n + (d.eve.length ? d.blocks.reduce((x, b) => x + b.hours, 0) : 0), 0);
+    /* Interleave unless that would drop more work, or push more of it into the exam-eve buffer */
+    const best = stretch => {
+      const mixed = pick(stretch, true), edf = pick(stretch, false);
+      if (mixed.deficit <= edf.deficit + 0.05 && onEve(mixed) <= onEve(edf) + 0.5) return mixed;
+      return Object.assign(edf, { stacked: true });
     };
     let plan = best(0), stretch = 0;
     const baseDeficit = plan.deficit;
@@ -473,7 +521,7 @@ function defaultSettings() {
 
 function blankState() {
   const d = today(), mk = (id, en, ar, c, off) => ({ id, name: { en, ar }, color: c, examDate: Engine.addDays(d, off), examTime: '09:00', updatedAt: 0 });
-  return { version: 1, sample: false, startDate: d, settings: defaultSettings(),
+  return { version: 1, algo: 2, sample: false, startDate: d, settings: defaultSettings(),
     subjects: [mk('electric', 'Electric', 'كهرباء', '#8b5cf6', 21), mk('ode', 'ODE', 'معادلات تفاضلية', '#0891b2', 25),
       mk('econ', 'Economics', 'اقتصاد', '#c2741a', 29), mk('english', 'English', 'إنجليزي', '#db2777', 32)],
     events: [], deadlines: [], tasks: [], logs: [], lost: {}, extra: {}, pins: [], deleted: {} };
@@ -547,7 +595,7 @@ function sanitize(raw) {
   st.lang = st.lang === 'ar' ? 'ar' : 'en';
   const map = v => Object.fromEntries(Object.entries(v || {}).filter(([k]) => date(k)).map(([k, h]) => [k, num(h, 0, 0, 24)]));
   return {
-    version: 1, sample: !!raw.sample, startDate: date(raw.startDate) || base.startDate, settings: st,
+    version: 1, algo: raw.algo === 2 ? 2 : 1, sample: !!raw.sample, startDate: date(raw.startDate) || base.startDate, settings: st,
     subjects: raw.subjects.map(s => ({ ...s, id: id(s.id), name: bi(s.name), color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#8b5cf6', examDate: date(s.examDate), examTime: /^\d\d:\d\d$/.test(s.examTime) ? s.examTime : '09:00' })),
     events: (raw.events || []).map(e => ({ ...e, id: id(e.id), name: String(e.name || '').slice(0, 100), date: date(e.date) || undefined, days: (e.days || []).map(Number) })),
     deadlines: (raw.deadlines || []).map(d => ({ ...d, id: id(d.id), subjectId: id(d.subjectId), title: bi(d.title), date: date(d.date), kind: CATS.includes(d.kind) ? d.kind : 'Project' })).filter(d => d.date),
@@ -760,6 +808,7 @@ function banners() {
     out += `<div class="banner red"><b>${L('Will not fit before its exam or deadline:', 'مش هيلحق قبل الامتحان أو الـ deadline:')}</b> ${names.slice(0, 5).join(' · ')}${names.length > 5 ? ` · +${names.length - 5}` : ''}${!S.settings.crunch ? `<div class="row" style="margin-top:8px"><button data-act="crunch">⚡ ${L('Turn on Auto-Flex Crunch', 'فعّل وضع الضغط')}</button></div>` : ''}</div>`;
   }
   if (PLAN.stretch) out += `<div class="banner amber">⚠️ ${L(`Crunch mode is stretching your days (${Math.round(PLAN.stretch * 100)}% of the maximum stretch). Amber badges mark the overloaded ones.`, `وضع الضغط مطوّل أيامك (${Math.round(PLAN.stretch * 100)}% من أقصى زيادة). الأيام المضغوطة عليها علامة برتقالي.`)}</div>`;
+  if (PLAN.stacked) out += `<div class="banner amber">${L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')}</div>`;
   if (PLAN.relaxed) out += `<div class="banner amber">${L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')}</div>`;
   return out;
 }
@@ -955,6 +1004,10 @@ function settingsView() {
 /* ---------- render ---------- */
 function render() {
   PLAN = Engine.schedule(S, today());
+  if (S.algo !== 2) {   // new scheduler: re-plan future pace targets, keep anything already overdue
+    S.tasks.forEach(t => { if (!t.done && t.base >= today()) delete t.base; });
+    S.algo = 2; save();
+  }
   setBaseline(false);
   BLOCKS = [];
   const ar = S.settings.lang === 'ar';
