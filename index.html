@@ -267,7 +267,7 @@ const Engine = (() => {
     return { items, chains };
   }
 
-  function simulate(state, today, stretch, relaxed, idx, mix) {
+  function simulate(state, today, stretch, relaxed, idx, mix, split) {
     const { items, chains } = prepareTasks(state, today, idx);
     const exams = state.subjects.map(s => s.examDate).filter(d => d && d > today).sort();
     const end = exams.length ? exams[exams.length - 1] : addDays(today, 14);
@@ -300,6 +300,7 @@ const Engine = (() => {
       if (ago === 1 && l.minutes > 0) prevDay.add(l.subjectId);
     }
 
+    const longest = Math.max(0, ...days.map(d => d.cap));
     for (let i = 0; i < n; i++) {
       const day = days[i];
       if (i === 0) {                                   // pulled-ahead blocks go first
@@ -336,6 +337,14 @@ const Engine = (() => {
           if (it.t.notBefore && it.t.notBefore > day.date) continue;
           if (day.eve.length && !day.eve.includes(it.t.subjectId)) continue;
           const id = it.t.subjectId, used = perSubject[id] || 0;
+          if (split) {
+            // Tier 2 waits while Tier 1 is still open, even if the next Tier 1 item does not fit today
+            if (!relaxed && it.t.tier === 2 && Object.values(chains).some(c => { const x = c.find(y => y.rem > EPS); return x && x.t.tier === 1 && day.date <= x.hard && !(x.t.notBefore > day.date) && (!day.eve.length || day.eve.includes(x.t.subjectId)); })) continue;
+            if (it.rem > day.left + EPS) {              // does not fit today: wait, unless it can never sit in one day
+              if (!(split.has(it.t.id) || it.rem > longest + EPS)) continue;
+              if (day.left < 1 - EPS || it.rem < 2 - EPS) continue;
+            }
+          }
           let key;
           if (mix) {
             const critical = it.urgentDl && (diffDays(day.date, it.dlHard) <= 1 || it.dlHours > 0.7 * capBetween(i, it.dlHard));
@@ -357,7 +366,8 @@ const Engine = (() => {
         let room;
         if (mix) room = used < chunk(id) - 0.25 ? Math.max(chunk(id) - used, 0.5) : 1;
         else room = used < 3 ? 3 - used : 3;
-        const h = q(Math.min(best.rem, day.left, Math.max(room, 0.5)));
+        const h = !split ? q(Math.min(best.rem, day.left, Math.max(room, 0.5)))
+          : best.rem <= day.left + EPS ? best.rem : q(Math.min(day.left, best.rem - 1));   // no piece under 1h
         if (h <= EPS) break;
         const prev = day.blocks.find(b => b.taskId === best.t.id);
         if (prev) { prev.hours = q(prev.hours + h); best.rem = q(best.rem - h); day.planned = q(day.planned + h); }
@@ -389,13 +399,13 @@ const Engine = (() => {
     for (const day of plan.days) {
       const eve = day.eve.length > 0;
       let budget = eve ? day.left : Math.min(day.left, Math.max(0, (+state.settings.revisionMax) - (day.date === today ? revToday : 0)));
-      if (budget < 0.5) continue;
+      if (budget < 1) continue;                            // no tiny revision scraps
       const pool = state.subjects.filter(s => s.examDate && s.examDate > day.date && (eve ? day.eve.includes(s.id) : (has.has(s.id) && !blocked.has(s.id) && (!plan.finish[s.id] || plan.finish[s.id] <= day.date))))
         .sort((a, b) => a.examDate < b.examDate ? -1 : 1);
       if (!pool.length) continue;
       const count = {};
       let i = 0;
-      while (budget >= 0.45 && i < 12) {
+      while (budget >= 0.95 && i < 12) {
         const s = i === 0 && diffDays(day.date, pool[0].examDate) <= SOON ? pool[0] : pool[(turn + i) % pool.length];
         const h = q(Math.min(eve ? Math.max(1.5, day.cap / pool.length / 2) : 1.5, budget));
         const nth = count[s.id] = (count[s.id] || 0) + 1;
@@ -408,18 +418,38 @@ const Engine = (() => {
 
   function schedule(state, today = todayStr()) {
     const idx = indexLogs(state);
-    const pick = (stretch, mix) => {
-      const a = simulate(state, today, stretch, false, idx, mix);
+    const pick = (stretch, mix, split) => {
+      const a = simulate(state, today, stretch, false, idx, mix, split);
       if (a.deficit <= 0) return a;
-      const b = simulate(state, today, stretch, true, idx, mix);
+      const b = simulate(state, today, stretch, true, idx, mix, split);
       return b.deficit < a.deficit - 0.05 ? Object.assign(b, { relaxed: true }) : a;
     };
     const onEve = p => p.days.reduce((n, d) => n + (d.eve.length ? d.blocks.reduce((x, b) => x + b.hours, 0) : 0), 0);
+    /* Whole tasks first; only those that would otherwise be dropped may be split */
+    const wholeTasks = (stretch, mix) => {
+      const ids = new Set();
+      let plan;
+      for (let round = 0; round < 3; round++) {
+        plan = pick(stretch, mix, ids);
+        if (plan.deficit <= 0) break;
+        for (const u of plan.unplaced) {
+          const it = plan.items.find(x => x.t.id === u.taskId);
+          plan.items.filter(x => x.chain === it.chain && x.t.order <= it.t.order).forEach(x => ids.add(x.t.id));
+        }
+      }
+      return plan;
+    };
+    const noWorse = (a, b, eveSlack = 0.5) => a.deficit <= b.deficit + 0.05 && onEve(a) <= onEve(b) + eveSlack;
     /* Interleave unless that would drop more work, or push more of it into the exam-eve buffer */
+    const choose = (mixed, edf) => noWorse(mixed, edf) ? mixed : Object.assign(edf, { stacked: true });
     const best = stretch => {
-      const mixed = pick(stretch, true), edf = pick(stretch, false);
-      if (mixed.deficit <= edf.deficit + 0.05 && onEve(mixed) <= onEve(edf) + 0.5) return mixed;
-      return Object.assign(edf, { stacked: true });
+      const whole = choose(wholeTasks(stretch, true), wholeTasks(stretch, false));
+      if (whole.deficit <= 0 && !onEve(whole)) return whole;
+      const free = choose(pick(stretch, true, null), pick(stretch, false, null));
+      if (noWorse(whole, free, 3)) return whole;
+      const all = new Set(state.tasks.map(t => t.id));
+      const big = choose(pick(stretch, true, all), pick(stretch, false, all));
+      return Object.assign(noWorse(big, free, 3) ? big : free, { forcedSplit: true });
     };
     let plan = best(0), stretch = 0;
     const baseDeficit = plan.deficit;
@@ -808,6 +838,7 @@ function banners() {
     out += `<div class="banner red"><b>${L('Will not fit before its exam or deadline:', 'مش هيلحق قبل الامتحان أو الـ deadline:')}</b> ${names.slice(0, 5).join(' · ')}${names.length > 5 ? ` · +${names.length - 5}` : ''}${!S.settings.crunch ? `<div class="row" style="margin-top:8px"><button data-act="crunch">⚡ ${L('Turn on Auto-Flex Crunch', 'فعّل وضع الضغط')}</button></div>` : ''}</div>`;
   }
   if (PLAN.stretch) out += `<div class="banner amber">⚠️ ${L(`Crunch mode is stretching your days (${Math.round(PLAN.stretch * 100)}% of the maximum stretch). Amber badges mark the overloaded ones.`, `وضع الضغط مطوّل أيامك (${Math.round(PLAN.stretch * 100)}% من أقصى زيادة). الأيام المضغوطة عليها علامة برتقالي.`)}</div>`;
+  if (PLAN.forcedSplit) out += `<div class="banner amber">${L('Time is tight, so some lectures had to be split to fit before their dates.', 'الوقت ضيق، فبعض المحاضرات اتقسمت علشان تلحق قبل ميعادها.')}</div>`;
   if (PLAN.stacked) out += `<div class="banner amber">${L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')}</div>`;
   if (PLAN.relaxed) out += `<div class="banner amber">${L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')}</div>`;
   return out;
