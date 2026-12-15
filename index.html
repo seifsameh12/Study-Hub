@@ -147,11 +147,6 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 
 #toast{position:fixed;z-index:60;inset-inline:12px;bottom:calc(16px + env(safe-area-inset-bottom));display:flex;justify-content:center;pointer-events:none}
 #toast>div{pointer-events:auto;background:#1d2539;border:1px solid var(--line);border-radius:14px;padding:10px 14px;display:flex;gap:12px;align-items:center;box-shadow:0 14px 40px rgba(0,0,0,.5);animation:pop .4s var(--spring);max-width:560px}
-#dock{position:fixed;z-index:40;inset-inline-end:14px;bottom:calc(82px + env(safe-area-inset-bottom));width:min(300px,calc(100vw - 28px))}
-#dock .card{background:rgba(22,28,44,.94);box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 30px -12px var(--purple);animation:pop .4s var(--spring)}
-#dock .clock{font-size:44px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1;direction:ltr}
-#dock.min .more{display:none}
-#dock.min .clock{font-size:26px}
 #confetti{position:fixed;inset:0;z-index:70;pointer-events:none;width:100%;height:100%}
 
 @media (max-width:860px){
@@ -168,6 +163,32 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
   .acts{width:100%;justify-content:flex-end}
 }
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
+
+/* focus timer: panel that tucks into an edge notch */
+#dock{position:fixed;z-index:40;inset-inline-end:0;bottom:calc(82px + env(safe-area-inset-bottom));width:min(330px,100vw);pointer-events:none}
+#dock .panel{pointer-events:auto;margin-inline:14px;background:rgba(22,28,44,.95);box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 30px -12px var(--purple);transition:transform .5s var(--ease),opacity .3s,visibility 0s}
+#dock.fresh .panel{animation:pop .4s var(--spring)}
+#dock.notch .panel{transform:translateX(calc(100% + 28px));opacity:0;visibility:hidden;transition:transform .5s var(--ease),opacity .3s,visibility 0s .5s}
+[dir=rtl] #dock.notch .panel{transform:translateX(calc(-100% - 28px))}
+#dock .tab{position:absolute;inset-inline-end:0;bottom:20px;width:28px;height:76px;padding:0;display:grid;place-items:center;color:#fff;font-size:20px;border:0;
+  background:linear-gradient(180deg,#7c3aed,#0e7490);border-start-start-radius:16px;border-end-start-radius:16px;border-start-end-radius:0;border-end-end-radius:0;
+  box-shadow:-6px 0 24px -8px rgba(139,92,246,.75);opacity:0;pointer-events:none;transform:translateX(100%);transition:transform .45s var(--ease),opacity .25s,width .25s var(--ease)}
+[dir=rtl] #dock .tab{transform:translateX(-100%)}
+#dock.notch .tab{opacity:1;pointer-events:auto;transform:none;transition-delay:.12s,.12s,0s}
+#dock .tab:hover,#dock .tab:focus-visible{width:34px;box-shadow:-8px 0 28px -6px rgba(6,182,212,.85)}
+#dock .tab::after{content:"";position:absolute;top:9px;width:8px;height:8px;border-radius:50%;background:transparent}
+#dock .tab[data-state=run]::after{background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:blink 1.6s ease-in-out infinite}
+#dock .tab[data-state=pause]::after{background:var(--amber)}
+#dock .tab[data-state=break]::after,#dock .tab[data-state=over]::after{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
+@keyframes blink{50%{opacity:.35}}
+[dir=rtl] #dock .arr{display:inline-block;transform:scaleX(-1)}
+#dock .clock{font-size:44px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1;direction:ltr;margin:6px 0 2px}
+#dock .center{justify-content:center;text-align:center}
+.dchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
+.dchip{display:flex;flex-direction:column;align-items:center;min-width:56px;padding:6px 8px;flex:1}
+.chipx{background:transparent;border:0;padding:0 2px;margin-inline-start:4px;color:var(--ink2);box-shadow:none}
+.chipx:hover{color:var(--red);box-shadow:none}
+.opt{display:flex;gap:10px;align-items:center;width:100%;text-align:start;flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -181,6 +202,7 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 /* ===================== ENGINE (pure: no DOM) ===================== */
 const Engine = (() => {
   const EPS = 1e-6;
+  let REL = {}, SPREAD = false;                          // related-task map and whether to keep related tasks on separate days
   const SOON = 5;                                        // exam or sub-deadline within this many days gets extra weight
   const q = h => Math.round(h * 12) / 12;               // 5-minute resolution
   const toDate = s => new Date(s + 'T12:00:00Z');
@@ -230,6 +252,25 @@ const Engine = (() => {
   /* Exam Eve = the 2 days before a subject's exam */
   function eveSubjects(state, date) {
     return state.subjects.filter(s => s.examDate && (diffDays(date, s.examDate) === 1 || diffDays(date, s.examDate) === 2)).map(s => s.id);
+  }
+
+  /* "Rehearsal 3: slides" -> "rehearsal". Only titles with a number before any ':' count as a numbered series */
+  const seriesBase = s => {
+    const head = String(s || '').toLowerCase().split(/[:\-–—|(]/)[0];
+    if (!/[0-9٠-٩]/.test(head)) return '';
+    const b = head.replace(/[0-9٠-٩]+/g, ' ').replace(/[^\p{L}\s]/gu, ' ').replace(/\s+/g, ' ').trim();
+    return b.length >= 2 ? b : '';
+  };
+  /* id -> Set of ids that should not share a day with it (same numbered series in one subject, or set by hand) */
+  function buildRel(state) {
+    const rel = {}, groups = {}, ids = new Set(state.tasks.map(t => t.id));
+    const link = (a, b) => { if (a === b) return; (rel[a] = rel[a] || new Set()).add(b); (rel[b] = rel[b] || new Set()).add(a); };
+    if (state.settings.spread !== false) {
+      for (const t of state.tasks) { const b = seriesBase(t.title && (t.title.en || t.title.ar)); if (b) (groups[t.subjectId + '|' + b] = groups[t.subjectId + '|' + b] || []).push(t.id); }
+      for (const g of Object.values(groups)) for (let i = 0; i < g.length; i++) for (let j = i + 1; j < g.length; j++) link(g[i], g[j]);
+    }
+    for (const t of state.tasks) for (const o of t.apart || []) if (ids.has(o)) link(t.id, o);
+    return rel;
   }
 
   function prepareTasks(state, today, idx) {
@@ -301,16 +342,25 @@ const Engine = (() => {
     }
 
     const longest = Math.max(0, ...days.map(d => d.cap));
+    const todayIds = [...new Set(state.logs.filter(l => l.date === today && l.taskId && l.minutes > 0).map(l => l.taskId))];
     for (let i = 0; i < n; i++) {
       const day = days[i];
       if (i === 0) {                                   // pulled-ahead blocks go first
-        for (const p of (state.pins || []).filter(p => p.date === today)) {
+        for (const p of (state.pins || []).filter(p => p.date === today && !p.move)) {
           const it = items.find(x => x.t.id === p.taskId);
           if (!it || it.rem <= EPS) continue;
           const h = Math.min(it.rem, p.hours);
           place(day, it, h, { pulled: true });
           day.left = Math.max(0, q(day.left - h));
         }
+      }
+      for (const p of (state.pins || []).filter(p => p.move && p.date === day.date)) {   // tasks moved here by hand
+        const it = items.find(x => x.t.id === p.taskId);
+        if (!it || it.rem <= EPS || it.t.notBefore !== p.date || day.date > it.hard || it.rem > day.left + EPS) continue;
+        if (chains[it.chain].some(x => x.t.order < it.t.order && x.rem > EPS)) continue;       // keep lecture order
+        const h = it.rem;
+        place(day, it, h, { moved: true });
+        day.left = Math.max(0, q(day.left - h));
       }
       const perSubject = {};
       day.blocks.forEach(b => perSubject[b.subjectId] = (perSubject[b.subjectId] || 0) + b.hours);
@@ -336,6 +386,10 @@ const Engine = (() => {
           if (day.date > it.hard) continue;
           if (it.t.notBefore && it.t.notBefore > day.date) continue;
           if (day.eve.length && !day.eve.includes(it.t.subjectId)) continue;
+          if (SPREAD) {                                    // related items never share a day
+            const rel = REL[it.t.id];
+            if (rel && (day.blocks.some(b => b.taskId && rel.has(b.taskId)) || (i === 0 && todayIds.some(x => rel.has(x))))) continue;
+          }
           const id = it.t.subjectId, used = perSubject[id] || 0;
           if (split) {
             // Tier 2 waits while Tier 1 is still open, even if the next Tier 1 item does not fit today
@@ -451,13 +505,27 @@ const Engine = (() => {
       const big = choose(pick(stretch, true, all), pick(stretch, false, all));
       return Object.assign(noWorse(big, free, 3) ? big : free, { forcedSplit: true });
     };
-    let plan = best(0), stretch = 0;
-    const baseDeficit = plan.deficit;
-    if (state.settings.crunch && plan.deficit > 0) {
-      for (const f of [0.25, 0.5, 0.75, 1]) { stretch = f; plan = best(f); if (plan.deficit <= 0) break; }
+    const solve = () => {
+      let plan = best(0), stretch = 0;
+      const baseDeficit = plan.deficit;
+      if (state.settings.crunch && plan.deficit > 0) {
+        for (const f of [0.25, 0.5, 0.75, 1]) { stretch = f; plan = best(f); if (plan.deficit <= 0) break; }
+      }
+      plan.stretch = stretch;
+      plan.baseDeficit = baseDeficit;
+      return plan;
+    };
+    REL = buildRel(state);
+    SPREAD = Object.keys(REL).length > 0;
+    let plan = solve();
+    if (SPREAD && (plan.deficit > 0 || onEve(plan) > 0)) {   // spreading is a preference: drop it if it would cost work
+      SPREAD = false;
+      const loose = solve();
+      SPREAD = true;
+      if (!noWorse(plan, loose)) plan = Object.assign(loose, { spreadRelaxed: true });
     }
-    plan.stretch = stretch;
-    plan.baseDeficit = baseDeficit;
+    SPREAD = false;
+    const stretch = plan.stretch;
     // spare = capacity nobody needs (exam-eve buffer days are reserved, so they don't count)
     plan.spare = q(plan.days.reduce((a, d) => a + (d.eve.length ? 0 : d.left), 0));
     plan.margin = plan.deficit > 0 ? -plan.deficit : plan.spare;
@@ -522,7 +590,7 @@ const Engine = (() => {
     return { state: out, stats };
   }
 
-  return { q, addDays, diffDays, dow, todayStr, toDate, indexLogs, remaining, busyReasons, capFor, eveSubjects, schedule, smartMerge };
+  return { q, buildRel, addDays, diffDays, dow, todayStr, toDate, indexLogs, remaining, busyReasons, capFor, eveSubjects, schedule, smartMerge };
 })();
 
 /* ===================== STORE, SAMPLE DATA, HELPERS ===================== */
@@ -538,6 +606,7 @@ const name = o => !o ? '' : (S.settings.lang === 'ar' ? (o.ar || o.en) : (o.en |
 /* one name field per item: it edits the current UI language, the other stays as a fallback */
 const setName = (old, text) => ({ en: '', ar: '', ...old, [S.settings.lang]: text });
 const catName = c => L(c, CAT_AR[c] || c);
+const fmtMin = m => { m = Math.round(m); const h = Math.floor(m / 60), r = m % 60; return h ? `${h}${L('h', 'س')}${r ? ' ' + r + L('m', 'د') : ''}` : `${r}${L('m', 'د')}`; };
 const hrs = h => (Math.round(h * 10) / 10) + L('h', 'س');
 const fmtDate = (d, opt = { weekday: 'short', day: 'numeric', month: 'short' }) =>
   d ? new Intl.DateTimeFormat(S.settings.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { ...opt, timeZone: 'UTC' }).format(Engine.toDate(d)) : '—';
@@ -546,12 +615,12 @@ const color = s => s && /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#8b5cf6';
 
 function defaultSettings() {
   return { lang: 'en', normalMax: 6, busyMax: 2.5, crunch: false, crunchNormal: 7.5, crunchBusy: 3.5, revisionMax: 3, sleep: 8,
-    startNormal: '10:00', startBusy: '18:00', uniDays: [0, 1, 2], updatedAt: 0 };
+    startNormal: '10:00', startBusy: '18:00', uniDays: [0, 1, 2], spread: true, updatedAt: 0 };
 }
 
 function blankState() {
   const d = today(), mk = (id, en, ar, c, off) => ({ id, name: { en, ar }, color: c, examDate: Engine.addDays(d, off), examTime: '09:00', updatedAt: 0 });
-  return { version: 1, algo: 2, sample: false, startDate: d, settings: defaultSettings(),
+  return { version: 1, algo: 3, sample: false, startDate: d, settings: defaultSettings(),
     subjects: [mk('electric', 'Electric', 'كهرباء', '#8b5cf6', 21), mk('ode', 'ODE', 'معادلات تفاضلية', '#0891b2', 25),
       mk('econ', 'Economics', 'اقتصاد', '#c2741a', 29), mk('english', 'English', 'إنجليزي', '#db2777', 32)],
     events: [], deadlines: [], tasks: [], logs: [], lost: {}, extra: {}, pins: [], deleted: {} };
@@ -623,16 +692,17 @@ function sanitize(raw) {
   for (const k of ['normalMax', 'busyMax', 'crunchNormal', 'crunchBusy', 'revisionMax', 'sleep']) st[k] = num(st[k], defaultSettings()[k], 0, 16);
   st.uniDays = (Array.isArray(st.uniDays) ? st.uniDays : []).map(Number).filter(n => n >= 0 && n < 7);
   st.lang = st.lang === 'ar' ? 'ar' : 'en';
+  st.spread = st.spread !== false;
   const map = v => Object.fromEntries(Object.entries(v || {}).filter(([k]) => date(k)).map(([k, h]) => [k, num(h, 0, 0, 24)]));
   return {
-    version: 1, algo: raw.algo === 2 ? 2 : 1, sample: !!raw.sample, startDate: date(raw.startDate) || base.startDate, settings: st,
+    version: 1, algo: [2, 3].includes(+raw.algo) ? +raw.algo : 1, sample: !!raw.sample, startDate: date(raw.startDate) || base.startDate, settings: st,
     subjects: raw.subjects.map(s => ({ ...s, id: id(s.id), name: bi(s.name), color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#8b5cf6', examDate: date(s.examDate), examTime: /^\d\d:\d\d$/.test(s.examTime) ? s.examTime : '09:00' })),
     events: (raw.events || []).map(e => ({ ...e, id: id(e.id), name: String(e.name || '').slice(0, 100), date: date(e.date) || undefined, days: (e.days || []).map(Number) })),
     deadlines: (raw.deadlines || []).map(d => ({ ...d, id: id(d.id), subjectId: id(d.subjectId), title: bi(d.title), date: date(d.date), kind: CATS.includes(d.kind) ? d.kind : 'Project' })).filter(d => d.date),
-    tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, postponedCount: num(t.postponedCount, 0, 0, 999) })),
-    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440) })).filter(l => l.date),
+    tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, apart: (Array.isArray(t.apart) ? t.apart : []).map(id).filter(Boolean).slice(0, 30), postponedCount: num(t.postponedCount, 0, 0, 999) })),
+    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined })).filter(l => l.date),
     lost: map(raw.lost), extra: map(raw.extra),
-    pins: (raw.pins || []).filter(p => date(p.date)).map(p => ({ taskId: id(p.taskId), date: p.date, hours: num(p.hours, 1, 0.1, 16) })),
+    pins: (raw.pins || []).filter(p => date(p.date)).map(p => ({ taskId: id(p.taskId), date: p.date, hours: num(p.hours, 1, 0.1, 16), move: !!p.move })),
     deleted: Object.fromEntries(Object.keys(raw.deleted || {}).map(k => [id(k), 1]))
   };
 }
@@ -683,7 +753,7 @@ function undo() {
 const touch = o => { o.updatedAt = Date.now(); return o; };
 
 /* ===================== VIEWS ===================== */
-const UI = { view: 'dash', subject: null, tab: 'open', planAll: false, evePreview: false, lastKey: '' };
+const UI = { range: 14, view: 'dash', subject: null, tab: 'open', planAll: false, evePreview: false, lastKey: '' };
 
 const taskById = id => S.tasks.find(t => t.id === id);
 const blockTitle = b => b.rev
@@ -736,7 +806,7 @@ function blockRow(b, i) {
         ${b.parts ? `<span class="chip cyan">${L('Part', 'جزء')} ${b.part}/${b.parts}</span>` : ''}
         ${t && t.tier === 2 ? `<span class="chip">${L('Tier 2', 'أولوية ٢')}</span>` : ''}
         ${dl ? `<span class="chip ${b.late ? 'red' : 'amber'}">⏰ ${esc(name(dl.title))} · ${fmtDate(dl.date)}</span>` : ''}
-        ${b.pulled ? `<span class="chip cyan">+ ${L('Pulled ahead', 'مسحوبة بدري')}</span>` : ''}
+        ${b.pulled ? `<span class="chip cyan">+ ${L('Pulled ahead', 'مسحوبة بدري')}</span>` : ''}${b.moved ? `<span class="chip cyan">⇄ ${L('Moved here', 'اتنقلت هنا')}</span>` : ''}
         ${t && t.postponedCount ? `<span class="chip red">↻ ${t.postponedCount}</span>` : ''}
       </div>
       ${t && t.note ? `<div class="muted">✎ ${esc(t.note)}</div>` : ''}
@@ -744,6 +814,7 @@ function blockRow(b, i) {
     <div class="acts">
       <button class="ic go" data-act="timer" data-i="${i}" title="${L('Focus timer', 'تايمر التركيز')}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>
       ${isToday ? `<button class="ic ok" data-act="done" data-i="${i}" title="${L('Complete', 'خلصت')}" aria-label="${L('Complete', 'خلصت')}">✓</button>` : ''}
+      ${t ? `<button class="ic" data-act="swap" data-i="${i}" title="${L('Move / Swap task', 'نقل / تبديل المهمة')}" aria-label="${L('Move or swap task', 'انقل أو بدّل المهمة')}">⇄</button>` : ''}
       <button class="ic no" data-act="skip" data-i="${i}" title="${L('Postpone', 'أجّل')}" aria-label="${L('Postpone', 'أجّل')}">✕</button>
     </div></div>`;
 }
@@ -825,6 +896,29 @@ function allocation() {
     <div class="legend">${data.map(d => `<span><span class="dot" style="--c:${color(d.s)}"></span>${esc(name(d.s.name))} ${hrs(d.rem)} · ${Math.round(d.rem / total * 100)}%</span>`).join('')}</div>`;
 }
 
+/* ---------- daily timer graph ---------- */
+function dailyCard() {
+  const n = UI.range, d0 = today(), by = timerByDay();
+  const days = [...Array(n)].map((_, i) => Engine.addDays(d0, i - n + 1)), vals = days.map(d => Math.round(by[d] || 0));
+  const total = vals.reduce((a, b) => a + b, 0), active = vals.filter(x => x > 0).length, top = Math.max(...vals);
+  const max = [30, 60, 90, 120, 180, 240, 300, 360, 480, 600].find(x => x >= top) || Math.ceil(top / 120) * 120;
+  const W = innerWidth < 700 ? 380 : 1060, H = innerWidth < 700 ? 200 : 240, x = i => 40 + i / (n - 1) * (W - 56), y = v => 14 + (1 - v / max) * (H - 46), sp = (W - 56) / (n - 1);
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).join(' ');
+  const grid = [0, .5, 1].map(f => `<line x1="40" x2="${W - 16}" y1="${y(max * f)}" y2="${y(max * f)}" stroke="#27304a"/><text x="34" y="${y(max * f) + 4}" text-anchor="end">${fmtMin(max * f)}</text>`).join('');
+  const lab = (i, a) => `<text x="${x(i)}" y="${H - 14}" text-anchor="${a}">${fmtDate(days[i], { day: 'numeric', month: 'short' })}</text>`;
+  const cols = days.map((d, i) => `<rect data-act="day" data-id="${d}" tabindex="0" role="button" aria-label="${fmtDate(d)}: ${fmtMin(vals[i])}" x="${x(i) - Math.max(sp, 12) / 2}" y="10" width="${Math.max(sp, 12)}" height="${H - 40}" fill="transparent" style="cursor:pointer"><title>${fmtDate(d)}: ${fmtMin(vals[i])}</title></rect>`).join('');
+  const dots = vals.map((v, i) => `<circle cx="${x(i)}" cy="${y(v)}" r="${i === n - 1 ? 5 : 3.5}" fill="#8b5cf6" stroke="#131824" stroke-width="2" pointer-events="none"/>`).join('');
+  return `<section class="card"><div class="row between"><h2>${L('Daily study time', 'وقت المذاكرة اليومي')}</h2>
+    <span class="row">${[7, 14, 30].map(r => `<button data-act="range" data-id="${r}" class="${UI.range === r ? 'primary' : ''}">${r}${L('d', 'ي')}</button>`).join('')}</span></div>
+    <div class="charts-ltr"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="${L('Timer minutes per day', 'دقايق التايمر كل يوم')}">${grid}
+      <polygon points="${x(0)},${y(0)} ${pts} ${x(n - 1)},${y(0)}" fill="#8b5cf6" fill-opacity=".14"/>
+      <polyline class="draw" pathLength="1" points="${pts}" fill="none" stroke="#8b5cf6" stroke-width="2.5" stroke-linejoin="round" style="filter:drop-shadow(0 0 6px #8b5cf6)"/>
+      ${dots}${lab(0, 'start')}${n > 2 ? lab(Math.floor((n - 1) / 2), 'middle') : ''}${lab(n - 1, 'end')}${cols}</svg></div>
+    <div class="legend"><span>${L('Total', 'الإجمالي')}: <b>${fmtMin(total)}</b></span><span>${L('Average on study days', 'المتوسط في أيام المذاكرة')}: <b>${fmtMin(active ? total / active : 0)}</b></span><span>${L('Best day', 'أحسن يوم')}: <b>${fmtMin(top)}</b></span></div>
+    <div class="dchips">${days.slice(-7).map(d => `<button class="dchip" data-act="day" data-id="${d}"><span class="muted">${fmtDate(d, { weekday: 'short' })}</span><b class="num">${fmtMin(by[d] || 0)}</b></button>`).join('')}</div>
+    <p class="muted" style="margin-top:8px">${total ? L('Only time the timer was actually running counts; paused time is excluded. Tap a day for details.', 'بيتحسب بس الوقت اللي التايمر كان شغال فيه، والوقفات مش بتتحسب. دوس على يوم للتفاصيل.') : L('No timer sessions yet. Press ▶ on any task and your focus minutes will appear here.', 'مفيش جلسات تايمر لسه. دوس ▶ على أي مهمة وهتظهر دقايق تركيزك هنا.')}</p></section>`;
+}
+
 /* ---------- dashboard ---------- */
 function banners() {
   let out = '';
@@ -838,6 +932,7 @@ function banners() {
     out += `<div class="banner red"><b>${L('Will not fit before its exam or deadline:', 'مش هيلحق قبل الامتحان أو الـ deadline:')}</b> ${names.slice(0, 5).join(' · ')}${names.length > 5 ? ` · +${names.length - 5}` : ''}${!S.settings.crunch ? `<div class="row" style="margin-top:8px"><button data-act="crunch">⚡ ${L('Turn on Auto-Flex Crunch', 'فعّل وضع الضغط')}</button></div>` : ''}</div>`;
   }
   if (PLAN.stretch) out += `<div class="banner amber">⚠️ ${L(`Crunch mode is stretching your days (${Math.round(PLAN.stretch * 100)}% of the maximum stretch). Amber badges mark the overloaded ones.`, `وضع الضغط مطوّل أيامك (${Math.round(PLAN.stretch * 100)}% من أقصى زيادة). الأيام المضغوطة عليها علامة برتقالي.`)}</div>`;
+  if (PLAN.spreadRelaxed) out += `<div class="banner amber">${L('Time is tight, so numbered items of the same kind (like Rehearsal 1 and 2) had to share a day.', 'الوقت ضيق، فمهام مرقمة من نفس النوع (زي بروفة ١ و٢) اضطرت تبقى في نفس اليوم.')}</div>`;
   if (PLAN.forcedSplit) out += `<div class="banner amber">${L('Time is tight, so some lectures had to be split to fit before their dates.', 'الوقت ضيق، فبعض المحاضرات اتقسمت علشان تلحق قبل ميعادها.')}</div>`;
   if (PLAN.stacked) out += `<div class="banner amber">${L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')}</div>`;
   if (PLAN.relaxed) out += `<div class="banner amber">${L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')}</div>`;
@@ -925,7 +1020,8 @@ function dashboard() {
     </div>
   </div>
   <section class="card"><h2>${L('Burndown to finals', 'منحنى الإنجاز للامتحانات')}</h2>${burndown()}
-    <h3 style="margin-top:16px">${L('Remaining time by subject', 'توزيع الوقت المتبقي')}</h3>${allocation()}</section>`;
+    <h3 style="margin-top:16px">${L('Remaining time by subject', 'توزيع الوقت المتبقي')}</h3>${allocation()}</section>
+  ${dailyCard()}`;
 }
 
 function milestones(subjects, deadlines) {
@@ -1005,6 +1101,8 @@ function settingsView() {
       ${num('revisionMax', L('Auto revision per day (h)', 'مراجعة تلقائية في اليوم (س)'))}${num('sleep', L('Sleep hours (assumed)', 'ساعات النوم'))}
       <label>${L('Study start, normal day', 'بداية المذاكرة يوم عادي')}<input type="time" value="${esc(s.startNormal)}" data-change="set" data-k="startNormal"></label>
       <label>${L('Study start, busy day', 'بداية المذاكرة يوم مزحوم')}<input type="time" value="${esc(s.startBusy)}" data-change="set" data-k="startBusy"></label></div>
+      <label class="switch" style="margin-top:14px"><input type="checkbox" data-change="spread" ${s.spread !== false ? 'checked' : ''}>${L('Spread numbered items (Rehearsal 1, 2, 3…) over separate days', 'وزّع المهام المرقمة (بروفة ١، ٢، ٣…) على أيام مختلفة')}</label>
+      <p class="muted">${L('For one specific pair, use Edit task → "Never on the same day as".', 'لمهمتين معينتين، استخدم تعديل المهمة ← "مش في نفس اليوم مع".')}</p>
       <h3 style="margin-top:14px">${L('University days', 'أيام الجامعة')}</h3><div class="days">${wd.map((d, i) => `<label><input type="checkbox" data-change="uni" data-id="${i}" ${s.uniDays.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></section>
     <section class="card"><h2>${L('Busy events (basketball, gym…)', 'المشاغل (باسكت، جيم…)')}</h2>
       ${S.events.map(e => `<div class="row between" style="padding:4px 0"><span>${esc(e.name)} <span class="muted">${e.date ? fmtDate(e.date) : L('every ', 'كل ') + e.days.map(d => wd[d]).join(', ')}</span></span><button class="ic no" data-act="delev" data-id="${e.id}" aria-label="${L('Delete', 'حذف')}">✕</button></div>`).join('') || `<div class="muted">${L('None yet.', 'مفيش.')}</div>`}
@@ -1035,9 +1133,9 @@ function settingsView() {
 /* ---------- render ---------- */
 function render() {
   PLAN = Engine.schedule(S, today());
-  if (S.algo !== 2) {   // new scheduler: re-plan future pace targets, keep anything already overdue
+  if (S.algo !== 3) {   // new scheduler: re-plan future pace targets, keep anything already overdue
     S.tasks.forEach(t => { if (!t.done && t.base >= today()) delete t.base; });
-    S.algo = 2; save();
+    S.algo = 3; save();
   }
   setBaseline(false);
   BLOCKS = [];
@@ -1209,6 +1307,13 @@ function bulkModal(subId) {
   $('textarea[name=text]').focus();
 }
 
+let editApart = new Set(), editId = '';
+function drawApart() {
+  const box = $('#apartBox'), sel = $('#apartSel'), me = taskById(editId); if (!box || !me) return;
+  box.innerHTML = [...editApart].map(i => { const o = taskById(i); return o ? `<span class="chip">${esc(name(o.title))}<button type="button" class="chipx" data-act="rmapart" data-id="${i}" aria-label="${L('Remove', 'شيل')}">✕</button></span>` : ''; }).join('') || `<span class="muted">${L('None', 'مفيش')}</span>`;
+  const cand = S.tasks.filter(x => !x.done && x.id !== editId && !editApart.has(x.id)).sort((a, b) => ((b.subjectId === me.subjectId) - (a.subjectId === me.subjectId)) || a.order - b.order);
+  sel.innerHTML = cand.length ? `<select id="apartPick" style="flex:1;min-width:0">${cand.map(x => `<option value="${x.id}">${esc(name(subjectById(x.subjectId)?.name))}: ${esc(name(x.title))}</option>`).join('')}</select><button type="button" data-act="addapart">${L('Add', 'إضافة')}</button>` : '';
+}
 function editModal(id) {
   const t = taskById(id); if (!t) return;
   openModal(`<h2>${L('Edit task', 'تعديل المهمة')}</h2><form data-form="edit" data-id="${id}" class="form">
@@ -1218,36 +1323,159 @@ function editModal(id) {
     <label>${L('Hours', 'الساعات')}<input name="hours" type="number" step="0.05" min="0.1" value="${t.hours}" required></label>
     <label>${L('Position in subject', 'الترتيب في المادة')}<input name="pos" type="number" min="1" value="${S.tasks.filter(x => x.subjectId === t.subjectId && x.order <= t.order).length}"></label>
     <label class="full">${L('Sub-deadline', 'موعد فرعي')}<select name="dl">${dlOptions(t.subjectId, t.deadlineId)}</select></label>
+    <div class="full"><label>${L('Never on the same day as', 'مش في نفس اليوم مع')}</label><div class="row" id="apartBox" style="margin-top:4px"></div><div class="row" id="apartSel" style="margin-top:6px;flex-wrap:nowrap"></div></div>
     <button type="button" class="danger" data-act="deltask" data-id="${id}">${L('Delete task', 'حذف المهمة')}</button><button class="primary">${L('Save', 'حفظ')}</button></form>`);
+  editId = id; editApart = new Set(t.apart || []); drawApart();
+}
+
+/* ---------- move / swap a task ---------- */
+function moveOptions(b) {
+  const t = taskById(b.taskId), sub = subjectById(b.subjectId), rem = Engine.remaining(t, PLAN.idx), d0 = today();
+  let hard = sub.examDate ? Engine.addDays(sub.examDate, -1) : '9999-12-31';
+  const dl = t.deadlineId && S.deadlines.find(x => x.id === t.deadlineId);
+  if (dl && dl.date >= d0 && Engine.addDays(dl.date, -2) < hard) hard = Engine.addDays(dl.date, -2);
+  const before = new Set(S.tasks.filter(x => !x.done && x.subjectId === t.subjectId && x.cat === t.cat && x.tier === t.tier && x.order < t.order).map(x => x.id));
+  let from = d0;                                                      // lecture order: never before the ones that come first
+  PLAN.days.forEach(d => d.blocks.forEach(x => { if (x.taskId && before.has(x.taskId) && d.date > from) from = d.date; }));
+  const rel = Engine.buildRel(S)[t.id] || new Set(), list = [];
+  PLAN.days.forEach((d, i) => {
+    if (d.date === b.date || d.date < from || d.date > hard) return;
+    if (S.subjects.some(s => s.examDate === d.date) || (d.eve.length && !d.eve.includes(b.subjectId))) return;
+    const free = d.left + d.blocks.filter(x => x.rev).reduce((a, x) => a + x.hours, 0);
+    const has = (day, id) => day && day.blocks.some(x => x.subjectId === id);
+    list.push({ date: d.date, free, fits: free >= rem - 0.01, clash: d.blocks.some(x => x.taskId && rel.has(x.taskId)),
+      same: has(d, b.subjectId), adj: has(PLAN.days[i - 1], b.subjectId) || has(PLAN.days[i + 1], b.subjectId), subs: [...new Set(d.blocks.filter(x => !x.rev).map(x => name(subjectById(x.subjectId).name)))] });
+  });
+  const ok = list.filter(o => o.fits && !o.clash).sort((a, c) => (a.same - c.same) || (a.adj - c.adj) || (a.date < c.date ? -1 : 1));
+  if (ok[0]) ok[0].best = true;
+  return { list, best: ok[0] || null, rem, t };
+}
+function swapModal(b) {
+  if (!b || !b.taskId) return;
+  const { list, best, rem, t } = moveOptions(b), row = o => `<button class="opt" data-act="moveto" data-id="${t.id}" data-date="${o.date}" ${o.best ? 'style="border-color:var(--emerald)"' : ''}>
+      <b>${fmtDate(o.date)}</b><span class="muted grow">${o.fits ? hrs(o.free) + ' ' + L('free', 'فاضية') : L('tight', 'ضيق')}${o.subs.length ? ' · ' + esc(o.subs.join(', ')) : ''}</span>
+      ${o.best ? `<span class="chip cyan">${L('Best', 'الأنسب')}</span>` : ''}${o.same ? `<span class="chip">${L('same subject', 'نفس المادة')}</span>` : ''}${o.clash ? `<span class="chip amber">⚠ ${L('related task', 'مهمة مرتبطة')}</span>` : ''}</button>`;
+  openModal(`<h2>⇄ ${L('Move / Swap task', 'نقل / تبديل المهمة')}</h2>
+    <div class="banner"><b>${esc(name(t.title))}</b> · ${hrs(rem)} · ${fmtDate(b.date)}</div>
+    ${best ? `<button class="primary" data-act="moveto" data-id="${t.id}" data-date="${best.date}" style="width:100%;margin-top:12px">${L('Move to the best day: ', 'انقلها لأنسب يوم: ')}${fmtDate(best.date)}</button>`
+      : `<div class="banner amber" style="margin-top:12px">${L('No day has enough free time right now. Pick a day below or the task stays where it fits first.', 'مفيش يوم فيه وقت كفاية دلوقتي. اختار يوم من تحت.')}</div>`}
+    <p class="muted" style="margin:8px 0 12px">${b.date === today() ? L('Today then gets the best-fitting replacement automatically: subjects get mixed and the nearest exam or deadline comes first.', 'النهارده هيتملي لوحده بأنسب مهمة بديلة: المواد بتتبدل وأقرب امتحان أو deadline الأول.') : L('That day is refilled automatically.', 'اليوم ده هيتملي لوحده.')}</p>
+    <h3>${L('Or pick a day', 'أو اختار يوم')}</h3><div class="stack">${list.slice(0, 8).map(row).join('') || `<div class="muted">${L('No other suitable day before the exam.', 'مفيش يوم تاني مناسب قبل الامتحان.')}</div>`}</div>
+    <div class="row" style="margin-top:12px"><input type="date" id="moveDate" min="${today()}" style="flex:1"><button data-act="movecustom" data-id="${t.id}">${L('Move to date', 'انقل لتاريخ')}</button></div>
+    <div class="row between" style="margin-top:14px"><button data-act="edit" data-id="${t.id}">${L('Keep apart from…', 'مش في نفس اليوم مع…')}</button><button data-act="close">${L('Cancel', 'إلغاء')}</button></div>`);
+}
+function applyMove(id, toDate) {
+  const t = taskById(id); if (!t || !toDate || toDate < today()) return;
+  const before = new Set(PLAN.days[0].blocks.map(x => x.key)), rem = Engine.remaining(t, PLAN.idx);
+  closeModal();
+  mutate(st => {
+    const x = st.tasks.find(a => a.id === id); x.notBefore = toDate; touch(x);
+    st.pins = st.pins.filter(p => p.date >= today() && !(p.taskId === id && p.move));
+    st.pins.push({ taskId: id, date: toDate, hours: rem, move: true });
+  }, 'move');
+  const fresh = PLAN.days[0].blocks.filter(x => !before.has(x.key) && x.taskId !== id).map(blockTitle);
+  toast(PLAN.deficit > 0 ? L('Moved. Warning: something no longer fits.', 'اتنقلت. خلي بالك: فيه حاجة مبقتش تلحق.')
+    : `${L('Moved to ', 'اتنقلت ليوم ')}${fmtDate(toDate)}.${fresh.length ? ' ' + L('Today now has: ', 'النهارده بقى فيه: ') + fresh.join(', ') : ''}`, true);
+}
+
+/* ---------- day summary ---------- */
+function dayModal(date) {
+  const d0 = today(); if (date > d0) date = d0;
+  const prev = Engine.addDays(date, -1), next = Engine.addDays(date, 1);
+  const logs = S.logs.filter(l => l.date === date && l.minutes > 0), groups = {};
+  const titleOf = g => g.taskId && taskById(g.taskId) ? name(taskById(g.taskId).title) : g.label ? name(g.label) : L('Revision', 'مراجعة');
+  const add = (map, l, mins, live) => { const k = l.taskId || ('r|' + l.subjectId + '|' + (l.label ? name(l.label) : '')); const g = map[k] = map[k] || { taskId: l.taskId, subjectId: l.subjectId, label: l.label, min: 0 }; g.min += mins; if (live) g.live = true; };
+  logs.filter(l => l.source === 'timer').forEach(l => add(groups, l, l.minutes));
+  const live = T && liveByDay()[date];
+  if (live) add(groups, { taskId: T.taskId, subjectId: T.subjectId }, live / 60, true);
+  const other = {}; logs.filter(l => l.source !== 'timer').forEach(l => add(other, l, l.minutes));
+  const list = Object.values(groups).sort((a, b) => b.min - a.min), total = list.reduce((a, g) => a + g.min, 0);
+  const bySub = {}; list.forEach(g => bySub[g.subjectId] = (bySub[g.subjectId] || 0) + g.min);
+  const line = g => `<div class="row between" style="flex-wrap:nowrap;padding:4px 0"><span class="row" style="flex-wrap:nowrap;gap:8px;min-width:0"><span class="dot" style="--c:${color(subjectById(g.subjectId))}"></span><span style="overflow-wrap:anywhere">${esc(titleOf(g))} <span class="muted">· ${esc(name(subjectById(g.subjectId)?.name))}</span>${g.live ? ` <span class="chip cyan">${L('running now', 'شغال دلوقتي')}</span>` : ''}</span></span><b class="num">${fmtMin(g.min)}</b></div>`;
+  const done = S.tasks.filter(t => t.done && t.doneAt > 1e11 && Engine.todayStr(new Date(t.doneAt)) === date);
+  openModal(`<div class="row between"><h2 style="margin:0">${fmtDate(date, { weekday: 'long', day: 'numeric', month: 'long' })}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <div class="stat" style="margin:10px 0"><div class="k">${L('Timer focus', 'تركيز بالتايمر')}</div><div class="v num">${fmtMin(total)}</div>
+      <div class="muted">${Object.entries(bySub).map(([id, m]) => esc(name(subjectById(id)?.name)) + ' ' + fmtMin(m)).join(' · ') || L('No timer sessions this day.', 'مفيش جلسات تايمر في اليوم ده.')}</div></div>
+    ${list.length ? `<h3>${L('Studied with the timer', 'اللي اتذاكر بالتايمر')}</h3>${list.map(line).join('')}` : ''}
+    ${done.length ? `<h3 style="margin-top:12px">${L('Completed this day', 'اللي خلصته في اليوم ده')}</h3>${done.map(t => `<div style="padding:3px 0">✓ ${esc(name(t.title))} <span class="muted">· ${esc(name(subjectById(t.subjectId)?.name))}</span></div>`).join('')}` : ''}
+    ${Object.keys(other).length ? `<h3 style="margin-top:12px">${L('Also logged (not timed)', 'اتسجل كمان (من غير تايمر)')}</h3>${Object.values(other).map(line).join('')}` : ''}
+    <div class="row between" style="margin-top:14px"><button data-act="day" data-id="${prev}">${L('Previous day', 'اليوم اللي قبله')}</button><button data-act="day" data-id="${next}" ${date >= d0 ? 'disabled' : ''}>${L('Next day', 'اليوم اللي بعده')}</button></div>`);
 }
 
 /* ---------- focus timer (timestamp based, survives backgrounding and reload) ---------- */
 const TKEY = 'ssc.timer';
 let T = null, tick = null, audio = null;
 try { T = JSON.parse(localStorage.getItem(TKEY)); } catch (e) { T = null; }
+if (T && (typeof T !== 'object' || !T.subjectId)) T = null;
+if (T) {                                                    // a timer saved by an older version
+  if (!Array.isArray(T.segs)) { const f = +T.focus || 0; T.segs = f > 0 ? [{ s: Date.now() - f * 1000, e: Date.now() }] : []; }
+  T.pane = T.pane || (T.min ? 'notch' : 'open');
+}
 const saveTimer = () => { try { T ? localStorage.setItem(TKEY, JSON.stringify(T)) : localStorage.removeItem(TKEY); } catch (e) { } };
-const elapsed = () => T ? T.acc + (T.running ? (Date.now() - T.since) / 1000 : 0) : 0;
-const focusSeconds = () => T.focus + (T.phase === 'focus' ? Math.min(elapsed(), T.len || Infinity) : 0);
 const PRESETS = { p25: [25, 5], p50: [50, 10], custom: [45, 0], watch: [0, 0] };
-
+const capEnd = () => T.len ? T.since + (T.len - T.acc) * 1000 : Infinity;      // when this run stops counting as focus
+const elapsed = () => T ? T.acc + (T.running ? (Date.now() - T.since) / 1000 : 0) : 0;
+/* Focus time is the sum of the stretches the clock really ran in a focus phase: pauses and breaks never count */
+const focusSeconds = () => T.segs.reduce((a, s) => a + Math.max(0, (s.e - s.s) / 1000), 0) + (T.running && T.phase === 'focus' ? Math.max(0, (Math.min(Date.now(), capEnd()) - T.since) / 1000) : 0);
+function splitByDay(s, e, out) {                            // seconds per local calendar day
+  let a = s;
+  while (a < e) {
+    const d = new Date(a), b = Math.min(e, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime()), k = Engine.todayStr(d);
+    out[k] = (out[k] || 0) + (b - a) / 1000; a = b;
+  }
+  return out;
+}
+function closeRun(at) {
+  if (!T || !T.running) return;
+  const end = T.phase === 'focus' ? Math.min(at, capEnd()) : at;
+  if (T.phase === 'focus' && end > T.since) T.segs.push({ s: T.since, e: end });
+  T.acc += Math.max(0, (end - T.since) / 1000);
+  T.running = false;
+}
+function liveByDay() {
+  const per = {};
+  if (!T) return per;
+  T.segs.forEach(s => splitByDay(s.s, s.e, per));
+  if (T.running && T.phase === 'focus') splitByDay(T.since, Math.max(T.since, Math.min(Date.now(), capEnd())), per);
+  return per;
+}
+function timerByDay() {
+  const m = {};
+  S.logs.forEach(l => { if (l.source === 'timer' && l.minutes > 0) m[l.date] = (m[l.date] || 0) + l.minutes; });
+  const live = liveByDay();
+  for (const d in live) m[d] = (m[d] || 0) + live[d] / 60;
+  return m;
+}
 function openTimer(taskId, subjectId) {
   if (T && focusSeconds() >= 60) {
-    if (T.taskId === taskId && T.subjectId === subjectId) return drawTimer();
+    if (T.taskId === taskId && T.subjectId === subjectId) { T.pane = 'open'; saveTimer(); return drawTimer(); }
     finishTimer(false);                                     // keep the minutes of the previous task
   }
-  T = { taskId, subjectId, mode: 'p25', len: 1500, phase: 'focus', acc: 0, focus: 0, running: false, since: 0, min: false, custom: 45 };
+  T = { taskId, subjectId, mode: 'p25', len: 1500, phase: 'focus', acc: 0, running: false, since: 0, pane: 'open', opts: false, custom: 45, segs: [] };
   saveTimer(); drawTimer();
 }
 function setMode(mode) {
-  if (T.phase === 'focus') T.focus += Math.min(elapsed(), T.len || Infinity);
+  closeRun(Date.now());
   T.mode = mode; T.phase = 'focus'; T.acc = 0; T.running = false;
   T.len = (mode === 'custom' ? T.custom : PRESETS[mode][0]) * 60;
   saveTimer(); drawTimer();
 }
 function playPause() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
-  if (T.running) { T.acc = elapsed(); T.running = false; } else { T.since = Date.now(); T.running = true; }
+  if (T.running) closeRun(Date.now()); else { T.since = Date.now(); T.running = true; }
   saveTimer(); drawTimer();
+}
+function resetTimer() {                                     // restart the current block; time already spent stays counted
+  closeRun(Date.now());
+  T.acc = 0; T.running = false;
+  if (T.phase === 'over') { T.phase = 'focus'; T.len = PRESETS[T.mode][0] * 60 || T.len; }
+  saveTimer(); drawTimer();
+}
+function togglePane() {
+  T.pane = T.pane === 'notch' ? 'open' : 'notch'; saveTimer();
+  const dock = $('#dock'); dock.classList.toggle('notch', T.pane === 'notch'); dock.classList.remove('fresh');
+  dock.querySelectorAll('[data-act=tpane]').forEach(b => b.setAttribute('aria-expanded', String(T.pane !== 'notch')));
+  requestAnimationFrame(() => { const el = T.pane === 'notch' ? dock.querySelector('.tab') : dock.querySelector('[data-act=tplay]'); if (el) el.focus({ preventScroll: true }); });
 }
 function beep() {
   try { [0, .25, .5].forEach(at => { const o = audio.createOscillator(), g = audio.createGain(); o.connect(g); g.connect(audio.destination); o.frequency.value = 880; g.gain.value = .12; o.start(audio.currentTime + at); o.stop(audio.currentTime + at + .15); }); } catch (e) { }
@@ -1255,46 +1483,63 @@ function beep() {
 function phaseEnd() {
   const br = (PRESETS[T.mode] || [0, 0])[1];
   if (T.phase === 'focus') {
-    T.focus += T.len; T.acc = 0; T.running = false;
+    closeRun(T.since + (T.len - T.acc) * 1000);              // focus time stops at the moment the block really ended
+    T.acc = 0; T.running = false;
     if (br) { T.phase = 'break'; T.len = br * 60; T.since = Date.now(); T.running = true; toast(L('Focus block done. Break time.', 'خلصت فترة التركيز. بريك.')); }
     else { T.phase = 'over'; toast(L('Time is up. Log your minutes.', 'الوقت خلص. سجّل الدقايق.')); }
   } else { T.phase = 'focus'; T.acc = 0; T.running = false; T.len = PRESETS[T.mode][0] * 60; toast(L('Break over. Ready for the next round?', 'البريك خلص. جاهز؟')); }
+  T.pane = 'open';                                          // the alert must be seen even if the timer was tucked away
   beep(); saveTimer(); drawTimer();
+}
+function allocMinutes(per, minutes) {                       // whole minutes per day that add up to the rounded total
+  const days = Object.keys(per).filter(d => per[d] > 0), out = {};
+  let sum = 0;
+  days.forEach(d => { out[d] = Math.round(per[d] / 60); sum += out[d]; });
+  if (days.length && sum !== minutes) { const big = days.reduce((a, b) => per[a] >= per[b] ? a : b); out[big] = Math.max(0, out[big] + minutes - sum); }
+  return out;
 }
 function finishTimer(completeTask) {
   if (!T) return;
-  const minutes = Math.round(focusSeconds() / 60), { taskId, subjectId } = T;
+  closeRun(Date.now());
+  const per = {}; T.segs.forEach(s => splitByDay(s.s, s.e, per));
+  const minutes = Math.round(Object.values(per).reduce((a, b) => a + b, 0) / 60), split = allocMinutes(per, minutes), { taskId, subjectId } = T;
   T = null; saveTimer(); drawTimer();
   const t = taskId && taskById(taskId), wasDone = subjectDone(subjectId);
   if (minutes < 1 && !completeTask) return toast(L('Under a minute, nothing logged.', 'أقل من دقيقة، متسجلش حاجة.'));
   mutate(st => {
-    if (minutes >= 1) addLog(st, { taskId: t ? taskId : null, subjectId, minutes, source: 'timer', rev: !taskId });
+    for (const [date, m] of Object.entries(split)) if (m >= 1) addLog(st, { date, taskId: t ? taskId : null, subjectId, minutes: m, source: 'timer', rev: !taskId, label: t ? { en: t.title.en, ar: t.title.ar } : undefined });
     if (completeTask && t) markDone(st, st.tasks.find(x => x.id === taskId));
   }, 'timer');
   if (completeTask) celebrate(subjectId, wasDone);
   toast(L(`Logged ${minutes} min`, `اتسجل ${minutes} دقيقة`), true);
 }
 function drawTimer() {
-  const dock = $('#dock');
+  const dock = $('#dock'), fresh = !dock.innerHTML.trim();
   clearInterval(tick); tick = null;
-  if (!T) { dock.innerHTML = ''; document.title = "Seif's Study Hub"; return; }
-  const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId);
-  dock.className = T.min ? 'min' : '';
-  dock.innerHTML = `<div class="card" style="border-color:${color(s)}">
-    <div class="row between" style="flex-wrap:nowrap"><span class="sub grow">${esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''))}</span><button class="ic" data-act="tmin" aria-label="${L('Minimize', 'تصغير')}">${T.min ? '▴' : '▾'}</button></div>
+  if (!T) { dock.innerHTML = ''; dock.className = ''; document.title = "Seif's Study Hub"; return; }
+  const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId), over = T.phase === 'over';
+  dock.className = (T.pane === 'notch' ? 'notch ' : '') + (fresh ? 'fresh' : '');
+  dock.innerHTML = `<div class="panel card" style="border-color:${color(s)}" role="group" aria-label="${L('Focus timer', 'تايمر التركيز')}">
+    <div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow" style="overflow-wrap:anywhere">${esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''))}</span>
+      <button class="ic" data-act="tpane" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Tuck the timer into the edge', 'اطوي التايمر على الحافة')}" title="${L('Collapse', 'طي')}"><span class="arr">›</span></button></div>
     <div class="clock" id="clock">00:00</div>
-    <div class="muted" style="text-align:center">${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} · <span id="logged"></span></div>
-    <div class="row" style="justify-content:center;margin-top:8px"><button class="primary" data-act="tplay" ${T.phase === 'over' ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : '▶ ' + L('Start', 'ابدأ')}</button><button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
-    <div class="more"><div class="row" style="justify-content:center;margin-top:8px">${[['p25', '25/5'], ['p50', '50/10'], ['custom', L('Custom', 'مخصص')], ['watch', L('Stopwatch', 'إيقاف')]].map(([k, v]) => `<button data-act="tmode" data-id="${k}" class="${T.mode === k ? 'primary' : ''}">${v}</button>`).join('')}</div>
+    <div class="muted center" id="status"></div>
+    <div class="row center" style="margin-top:8px"><button class="primary" data-act="tplay" ${over ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : (T.acc > 0 ? '▶ ' + L('Resume', 'كمّل') : '▶ ' + L('Start', 'ابدأ'))}</button>
+      <button data-act="treset" title="${L('Restart this block (time so far stays counted)', 'ابدأ البلوك من الأول (الوقت اللي فات بيفضل محسوب)')}">↺ ${L('Reset', 'ريسيت')}</button><button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
+    <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : ''}<button data-act="topts" aria-expanded="${!!T.opts}">⚙ ${L('Options', 'خيارات')}</button></div>
+    ${T.opts ? `<div class="row center" style="margin-top:8px">${[['p25', '25/5'], ['p50', '50/10'], ['custom', L('Custom', 'مخصص')], ['watch', L('Stopwatch', 'إيقاف')]].map(([k, v]) => `<button data-act="tmode" data-id="${k}" class="${T.mode === k ? 'primary' : ''}">${v}</button>`).join('')}</div>
       ${T.mode === 'custom' ? `<label style="margin-top:8px">${L('Minutes', 'دقايق')}<input type="number" min="1" max="240" value="${T.custom}" data-change="tcustom"></label>` : ''}
-      <div class="row between" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : '<span></span>'}<button class="danger" data-act="tdiscard">${L('Discard', 'تجاهل')}</button></div></div></div>`;
+      <div class="row between" style="margin-top:8px"><button class="danger" data-act="tdiscard">${L('Discard session', 'تجاهل الجلسة')}</button></div>
+      <p class="muted" style="margin-top:8px">${L('This timer lives inside this tab or app window. It does not float over other programs.', 'التايمر ده جوه تاب أو نافذة البرنامج، ومبيظهرش فوق برامج تانية.')}</p>` : ''}</div>
+    <button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">‹</span></button>`;
+  const fmt = sec => { sec = Math.floor(sec); const h = sec / 3600 | 0, m = sec % 3600 / 60 | 0; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); };
   const paint = () => {
     if (!T) return;
     if (T.running && T.len && elapsed() >= T.len) return phaseEnd();
-    const sec = Math.floor(T.len ? Math.max(0, T.len - elapsed()) : elapsed()), h = sec / 3600 | 0, m = sec % 3600 / 60 | 0, x = sec % 60;
-    const txt = (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(x).padStart(2, '0');
+    const txt = fmt(T.len ? Math.max(0, T.len - elapsed()) : elapsed());
     $('#clock').textContent = txt;
-    $('#logged').textContent = Math.floor(focusSeconds() / 60) + L(' min to log', ' دقيقة هتتسجل');
+    $('#status').textContent = `${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} · ${L('elapsed', 'عدّى')} ${fmt(elapsed())} · ${Math.floor(focusSeconds() / 60)} ${L('min to log', 'دقيقة هتتسجل')}`;
+    const tab = $('#dock .tab'); if (tab) tab.dataset.state = T.phase === 'over' ? 'over' : T.phase === 'break' ? 'break' : T.running ? 'run' : 'pause';
     document.title = T.running ? txt + ' · Focus' : "Seif's Study Hub";
   };
   paint();
@@ -1409,10 +1654,19 @@ function onAction(el) {
       mutateReplace(fresh); UI.view = 'settings'; render(); toast(L('Cleared. Set your exam dates, then add tasks.', 'اتمسحت. حدد مواعيد الامتحانات وبعدين ضيف المهام.'), true); } break;
     case 'tplay': playPause(); break;
     case 'tmode': setMode(id); break;
-    case 'tmin': T.min = !T.min; saveTimer(); drawTimer(); break;
+    case 'tpane': togglePane(); break;
+    case 'treset': resetTimer(); break;
+    case 'topts': T.opts = !T.opts; saveTimer(); drawTimer(); break;
+    case 'swap': swapModal(b); break;
+    case 'moveto': applyMove(id, el.dataset.date); break;
+    case 'movecustom': { const d = $('#moveDate').value; if (d) applyMove(id, d); break; }
+    case 'range': UI.range = +id; render(); break;
+    case 'day': dayModal(id); break;
+    case 'addapart': { const v = $('#apartPick') && $('#apartPick').value; if (v) { editApart.add(v); drawApart(); } break; }
+    case 'rmapart': editApart.delete(id); drawApart(); break;
     case 'tlog': finishTimer(false); break;
     case 'tdone': finishTimer(true); break;
-    case 'tdiscard': T = null; saveTimer(); drawTimer(); break;
+    case 'tdiscard': if (focusSeconds() < 60 || confirm(L('Discard this session? Its time will not be logged.', 'تتجاهل الجلسة دي؟ وقتها مش هيتسجل.'))) { T = null; saveTimer(); drawTimer(); } break;
   }
 }
 
@@ -1421,6 +1675,7 @@ function onChange(el) {
   switch (el.dataset.change) {
     case 'crunch': mutate(st => { st.settings.crunch = el.checked; touch(st.settings); }); break;
     case 'check': toggleTask(id, el.checked); break;
+    case 'spread': mutate(st => { st.settings.spread = el.checked; touch(st.settings); }); break;
     case 'note': if (taskById(id).note !== v.trim()) mutate(st => { const t = st.tasks.find(x => x.id === id); t.note = v.trim(); t.noteClearedAt = t.note ? undefined : Date.now(); touch(t); }, 'note', true); break;
     case 'set': if (v !== '') mutate(st => { st.settings[k] = el.type === 'number' ? Math.min(16, Math.max(0, +v)) : v; touch(st.settings); }, 'setting', true); redrawOnBlur(); break;
     case 'uni': mutate(st => { const n = +id; st.settings.uniDays = st.settings.uniDays.filter(x => x !== n); if (el.checked) st.settings.uniDays.push(n); touch(st.settings); }); break;
@@ -1458,7 +1713,12 @@ function onSubmit(form) {
       mutate(st => {
         const t = st.tasks.find(x => x.id === id);
         if (f.title.trim()) t.title = setName(t.title, f.title.trim());
-        t.cat = f.cat; t.tier = +f.tier; t.hours = Math.max(0.1, +f.hours); t.deadlineId = f.dl; touch(t);
+        t.cat = f.cat; t.tier = +f.tier; t.hours = Math.max(0.1, +f.hours); t.deadlineId = f.dl; t.apart = [...editApart]; touch(t);
+        st.tasks.forEach(o => {                         // keep the "never together" link two-way
+          if (o.id === id) return;
+          const has = (o.apart || []).includes(id), want = editApart.has(o.id);
+          if (has !== want) { o.apart = want ? [...(o.apart || []), id] : o.apart.filter(x => x !== id); touch(o); }
+        });
         const sibs = st.tasks.filter(x => x.subjectId === t.subjectId).sort((a, b) => a.order - b.order);
         const from = sibs.indexOf(t), to = Math.min(sibs.length - 1, Math.max(0, (+f.pos || 1) - 1));
         if (from !== to) { const slots = sibs.map(x => x.order); sibs.splice(from, 1); sibs.splice(to, 0, t); sibs.forEach((x, i) => { if (x.order !== slots[i]) { x.order = slots[i]; touch(x); } }); }
@@ -1485,6 +1745,7 @@ function init() {
   });
   document.addEventListener('keydown', e => {
     if (e.key === 'Escape') closeModal();
+    const r = e.target; if ((e.key === 'Enter' || e.key === ' ') && r.getAttribute && r.getAttribute('role') === 'button' && r.dataset.act) { e.preventDefault(); onAction(r); }
     if ((e.ctrlKey || e.metaKey) && e.key === 'z' && !/INPUT|TEXTAREA/.test(document.activeElement.tagName)) { e.preventDefault(); undo(); }
   });
   let day = today();
