@@ -164,24 +164,30 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 }
 @media (prefers-reduced-motion:reduce){*,*::before{animation:none!important;transition:none!important}}
 
-/* focus timer: panel that tucks into an edge notch */
-#dock{position:fixed;z-index:40;inset-inline-end:0;bottom:calc(82px + env(safe-area-inset-bottom));width:min(330px,100vw);pointer-events:none}
+/* focus timer: draggable panel that tucks into an edge notch (left or right) */
+#dock{position:fixed;z-index:40;bottom:calc(82px + env(safe-area-inset-bottom));width:min(330px,100vw);pointer-events:none}
+#dock.sr{right:0}#dock.sl{left:0}
 #dock .panel{pointer-events:auto;margin-inline:14px;background:rgba(22,28,44,.95);box-shadow:0 18px 50px rgba(0,0,0,.55),0 0 30px -12px var(--purple);transition:transform .5s var(--ease),opacity .3s,visibility 0s}
+#dock.dragging .panel{transition:none;box-shadow:0 26px 60px rgba(0,0,0,.65),0 0 36px -8px var(--cyan)}
 #dock.fresh .panel{animation:pop .4s var(--spring)}
-#dock.notch .panel{transform:translateX(calc(100% + 28px));opacity:0;visibility:hidden;transition:transform .5s var(--ease),opacity .3s,visibility 0s .5s}
-[dir=rtl] #dock.notch .panel{transform:translateX(calc(-100% - 28px))}
-#dock .tab{position:absolute;inset-inline-end:0;bottom:20px;width:28px;height:76px;padding:0;display:grid;place-items:center;color:#fff;font-size:20px;border:0;
-  background:linear-gradient(180deg,#7c3aed,#0e7490);border-start-start-radius:16px;border-end-start-radius:16px;border-start-end-radius:0;border-end-end-radius:0;
-  box-shadow:-6px 0 24px -8px rgba(139,92,246,.75);opacity:0;pointer-events:none;transform:translateX(100%);transition:transform .45s var(--ease),opacity .25s,width .25s var(--ease)}
-[dir=rtl] #dock .tab{transform:translateX(-100%)}
+#dock.notch .panel{opacity:0;visibility:hidden;transition:transform .5s var(--ease),opacity .3s,visibility 0s .5s}
+#dock.sr.notch .panel{transform:translateX(calc(100% + 28px))}
+#dock.sl.notch .panel{transform:translateX(calc(-100% - 28px))}
+#dock .grip{display:block;width:60px;height:16px;margin:-8px auto 2px;padding:0;border:0;background:none;cursor:grab;touch-action:none;position:relative}
+#dock .grip::before{content:"";position:absolute;left:12px;right:12px;top:6px;height:4px;border-radius:4px;background:var(--line)}
+#dock .grip:hover::before,#dock .grip:focus-visible::before{background:var(--cyan)}
+#dock .dragh{cursor:grab}
+#dock .tab{position:absolute;bottom:20px;width:28px;height:76px;padding:0;display:grid;place-items:center;color:#fff;font-size:20px;border:0;touch-action:none;
+  background:linear-gradient(180deg,#7c3aed,#0e7490);opacity:0;pointer-events:none;transition:transform .45s var(--ease),opacity .25s,width .25s var(--ease)}
+#dock.sr .tab{right:0;transform:translateX(100%);border-radius:16px 0 0 16px;box-shadow:-6px 0 24px -8px rgba(139,92,246,.75)}
+#dock.sl .tab{left:0;transform:translateX(-100%);border-radius:0 16px 16px 0;box-shadow:6px 0 24px -8px rgba(139,92,246,.75)}
 #dock.notch .tab{opacity:1;pointer-events:auto;transform:none;transition-delay:.12s,.12s,0s}
-#dock .tab:hover,#dock .tab:focus-visible{width:34px;box-shadow:-8px 0 28px -6px rgba(6,182,212,.85)}
+#dock .tab:hover,#dock .tab:focus-visible{width:34px}
 #dock .tab::after{content:"";position:absolute;top:9px;width:8px;height:8px;border-radius:50%;background:transparent}
 #dock .tab[data-state=run]::after{background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:blink 1.6s ease-in-out infinite}
 #dock .tab[data-state=pause]::after{background:var(--amber)}
 #dock .tab[data-state=break]::after,#dock .tab[data-state=over]::after{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
 @keyframes blink{50%{opacity:.35}}
-[dir=rtl] #dock .arr{display:inline-block;transform:scaleX(-1)}
 #dock .clock{font-size:44px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1;direction:ltr;margin:6px 0 2px}
 #dock .center{justify-content:center;text-align:center}
 .dchips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
@@ -189,6 +195,29 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 .chipx{background:transparent;border:0;padding:0 2px;margin-inline-start:4px;color:var(--ink2);box-shadow:none}
 .chipx:hover{color:var(--red);box-shadow:none}
 .opt{display:flex;gap:10px;align-items:center;width:100%;text-align:start;flex-wrap:wrap}
+
+/* collapsible notices pill */
+.notes{display:flex;flex-direction:column;gap:8px;align-items:flex-start}
+.npill{display:inline-flex;align-items:center;gap:8px;padding:6px 12px;border-radius:99px;border-color:var(--amber);background:rgba(245,158,11,.1);font-size:13px}
+.npill.quiet{border-color:var(--line);background:var(--surface)}
+.npill .chev{transition:transform .3s var(--ease)}
+.notes.open .npill .chev{transform:rotate(180deg)}
+.nbody{display:flex;flex-direction:column;gap:8px;width:100%;animation:pop .3s var(--ease)}
+
+/* wrapped */
+.seg{display:inline-flex;gap:2px;padding:3px;border-radius:12px;background:var(--surface);border:1px solid var(--line)}
+.seg button{border-color:transparent;background:transparent;padding:6px 12px}
+.seg button.on{background:var(--surface2);color:var(--ink);border-color:var(--line)}
+.wgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px}
+.wbars{display:flex;align-items:flex-end;gap:4px;height:170px}
+.wb{flex:1;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;padding:0;border:0;background:none;cursor:pointer}
+.wb:disabled{cursor:default;opacity:.45}
+.wb i{display:block;width:100%;max-width:46px;border-radius:6px 6px 2px 2px;background:linear-gradient(180deg,#8b5cf6,#5b3fd1);transition:height .6s var(--ease),filter .2s}
+.wb.best i{background:linear-gradient(180deg,#22d3ee,#0e7490);box-shadow:0 0 14px -2px rgba(6,182,212,.7)}
+.wb:hover:not(:disabled) i{filter:brightness(1.25)}
+.wb small{font-size:10.5px;color:var(--ink2);white-space:nowrap;height:14px}
+.wbars.month{gap:2px}
+.chip.good{border-color:var(--emerald);color:var(--emerald)}
 </style>
 </head>
 <body>
@@ -752,8 +781,14 @@ function undo() {
 }
 const touch = o => { o.updatedAt = Date.now(); return o; };
 
+/* ---------- view preferences (kept apart from study data: never exported, merged or synced) ---------- */
+const PKEY = 'ssc.ui';
+let UIP = { notesOpen: false, dismissed: {}, weekStart: 6, popCompact: false };
+try { const p = JSON.parse(localStorage.getItem(PKEY)); if (p && typeof p === 'object') UIP = { ...UIP, ...p, dismissed: { ...(p.dismissed || {}) } }; } catch (e) { }
+const saveUIP = () => { try { localStorage.setItem(PKEY, JSON.stringify(UIP)); } catch (e) { } };
+
 /* ===================== VIEWS ===================== */
-const UI = { range: 14, view: 'dash', subject: null, tab: 'open', planAll: false, evePreview: false, lastKey: '' };
+const UI = { wr: { mode: 'week', off: 0, kind: 'acad' }, range: 14, view: 'dash', subject: null, tab: 'open', planAll: false, evePreview: false, lastKey: '' };
 
 const taskById = id => S.tasks.find(t => t.id === id);
 const blockTitle = b => b.rev
@@ -922,21 +957,36 @@ function dailyCard() {
 /* ---------- dashboard ---------- */
 function banners() {
   let out = '';
+  const notes = [];                                          // amber status notices: collapsed into one pill
   if (!storageOK) out += `<div class="banner red">${L('This browser is blocking storage, so changes will be lost on close. Export a backup, or open the file in Chrome, Edge or Safari outside private mode.', 'المتصفح مانع الحفظ، فالتعديلات هتضيع لما تقفل. اعمل Export أو افتح الملف في Chrome/Edge/Safari من غير private mode.')}</div>`;
   if (S.sample) out += `<div class="banner row between"><span>${L('You are looking at sample data.', 'دي بيانات تجريبية.')}</span><button class="primary" data-act="clear">${L('Reset / Clear Sample Data', 'امسح البيانات التجريبية')}</button></div>`;
   else if (!S.tasks.length) out += `<div class="banner row between"><span>${L('1) Set your real exam dates in Settings. 2) Bulk add your lectures.', '١) حدد مواعيد امتحاناتك من الإعدادات. ٢) ضيف المحاضرات مرة واحدة.')}</span><span class="row"><button data-act="nav" data-view="settings">${L('Settings', 'الإعدادات')}</button><button class="primary" data-act="bulk">+ ${L('Bulk add', 'إضافة مجمعة')}</button></span></div>`;
   const overdue = S.subjects.filter(s => s.examDate && s.examDate <= today() && S.tasks.some(t => t.subjectId === s.id && !t.done));
-  if (overdue.length) out += `<div class="banner amber">${L('Exam date reached, so these are no longer scheduled: ', 'ميعاد الامتحان وصل، فالمواد دي مبقتش في الجدول: ')}<b>${overdue.map(s => esc(name(s.name))).join(', ')}</b></div>`;
+  if (overdue.length) notes.push(['overdue', `${L('Exam date reached, so these are no longer scheduled: ', 'ميعاد الامتحان وصل، فالمواد دي مبقتش في الجدول: ')}<b>${overdue.map(s => esc(name(s.name))).join(', ')}</b>`]);
   if (PLAN.deficit > 0) {
     const names = PLAN.unplaced.map(u => `${esc(name(taskById(u.taskId).title))} (${hrs(u.hours)})`);
     out += `<div class="banner red"><b>${L('Will not fit before its exam or deadline:', 'مش هيلحق قبل الامتحان أو الـ deadline:')}</b> ${names.slice(0, 5).join(' · ')}${names.length > 5 ? ` · +${names.length - 5}` : ''}${!S.settings.crunch ? `<div class="row" style="margin-top:8px"><button data-act="crunch">⚡ ${L('Turn on Auto-Flex Crunch', 'فعّل وضع الضغط')}</button></div>` : ''}</div>`;
   }
-  if (PLAN.stretch) out += `<div class="banner amber">⚠️ ${L(`Crunch mode is stretching your days (${Math.round(PLAN.stretch * 100)}% of the maximum stretch). Amber badges mark the overloaded ones.`, `وضع الضغط مطوّل أيامك (${Math.round(PLAN.stretch * 100)}% من أقصى زيادة). الأيام المضغوطة عليها علامة برتقالي.`)}</div>`;
-  if (PLAN.spreadRelaxed) out += `<div class="banner amber">${L('Time is tight, so numbered items of the same kind (like Rehearsal 1 and 2) had to share a day.', 'الوقت ضيق، فمهام مرقمة من نفس النوع (زي بروفة ١ و٢) اضطرت تبقى في نفس اليوم.')}</div>`;
-  if (PLAN.forcedSplit) out += `<div class="banner amber">${L('Time is tight, so some lectures had to be split to fit before their dates.', 'الوقت ضيق، فبعض المحاضرات اتقسمت علشان تلحق قبل ميعادها.')}</div>`;
-  if (PLAN.stacked) out += `<div class="banner amber">${L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')}</div>`;
-  if (PLAN.relaxed) out += `<div class="banner amber">${L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')}</div>`;
-  return out;
+  if (PLAN.stretch) notes.push(['stretch', `⚠️ ${L(`Crunch mode is stretching your days (${Math.round(PLAN.stretch * 100)}% of the maximum stretch). Amber badges mark the overloaded ones.`, `وضع الضغط مطوّل أيامك (${Math.round(PLAN.stretch * 100)}% من أقصى زيادة). الأيام المضغوطة عليها علامة برتقالي.`)}`]);
+  if (PLAN.spreadRelaxed) notes.push(['spread', L('Time is tight, so numbered items of the same kind (like Rehearsal 1 and 2) had to share a day.', 'الوقت ضيق، فمهام مرقمة من نفس النوع (زي بروفة ١ و٢) اضطرت تبقى في نفس اليوم.')]);
+  if (PLAN.forcedSplit) notes.push(['split', L('Time is tight, so some lectures had to be split to fit before their dates.', 'الوقت ضيق، فبعض المحاضرات اتقسمت علشان تلحق قبل ميعادها.')]);
+  if (PLAN.stacked) notes.push(['stacked', L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')]);
+  if (PLAN.relaxed) notes.push(['tier', L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')]);
+  return out + notesPill(notes);
+}
+
+/* A hidden notice is forgotten as soon as its condition goes away, so it shows again if the situation returns */
+function notesPill(notes) {
+  const live = new Set(notes.map(n => n[0]));
+  let changed = false;
+  for (const k of Object.keys(UIP.dismissed)) if (!live.has(k)) { delete UIP.dismissed[k]; changed = true; }
+  if (changed) saveUIP();
+  if (!notes.length) return '';
+  const shown = notes.filter(n => !UIP.dismissed[n[0]]), hidden = notes.length - shown.length, open = !!UIP.notesOpen;
+  const label = shown.length ? L(`${shown.length} notice${shown.length > 1 ? 's' : ''}`, `${shown.length} ${shown.length > 2 && shown.length < 11 ? 'تنبيهات' : 'تنبيه'}`) : L('No active notices', 'مفيش تنبيهات');
+  return `<div class="notes ${open ? 'open' : ''}"><button class="npill ${shown.length ? '' : 'quiet'}" data-act="notes" aria-expanded="${open}" aria-controls="notesBody"><span>${shown.length ? '⚠️' : '✓'}</span><b>${label}</b>${hidden ? `<span class="muted">· ${hidden} ${L('hidden', 'مخفي')}</span>` : ''}<span class="chev" aria-hidden="true">▾</span></button>
+    ${open ? `<div class="nbody" id="notesBody">${shown.map(([k, h]) => `<div class="banner amber row between" style="flex-wrap:nowrap;align-items:flex-start"><span>${h}</span><button class="ic" data-act="nhide" data-id="${k}" aria-label="${L('Hide this notice', 'اخفي التنبيه ده')}" title="${L('Hide', 'اخفي')}">✕</button></div>`).join('')}
+      ${hidden ? `<div><button data-act="nrestore">${L(`Show ${hidden} hidden`, `رجّع ${hidden} مخفي`)}</button></div>` : ''}</div>` : ''}</div>`;
 }
 
 function hero() {
@@ -1144,22 +1194,147 @@ function render() {
   document.documentElement.dir = ar ? 'rtl' : 'ltr';
   $('#title').textContent = "Seif's Study Hub";
   $('#subtitle').textContent = fmtDate(today(), { weekday: 'long', day: 'numeric', month: 'long' });
-  $('#nav').innerHTML = [['dash', L('Daily Stack', 'النهارده')], ['plan', L('Schedule', 'الجدول')], ['settings', L('Settings', 'الإعدادات')]]
+  $('#nav').innerHTML = [['dash', L('Daily Stack', 'النهارده')], ['plan', L('Schedule', 'الجدول')], ['wrapped', L('Wrapped ✨', 'ملخص ✨')], ['settings', L('Settings', 'الإعدادات')]]
     .map(([k, v]) => `<button data-act="nav" data-view="${k}" class="${UI.view === k ? 'on' : ''}">${v}</button>`).join('');
   $('#hbtns').innerHTML = `<button data-act="bulk">+ ${L('Add', 'إضافة')}</button><button data-act="lang">${ar ? 'EN' : 'عربي'}</button>`;
   const view = $('#view'), key = UI.view + '|' + UI.subject, fresh = key !== UI.lastKey;
   const active = document.activeElement, focusSel = active && active.dataset && active.dataset.change ? `[data-change="${active.dataset.change}"]${active.dataset.id ? `[data-id="${CSS.escape(active.dataset.id)}"]` : ''}${active.dataset.k ? `[data-k="${active.dataset.k}"]` : ''}` : null;
   view.classList.toggle('enter', fresh);
-  view.innerHTML = UI.view === 'folder' ? folderView() : UI.view === 'plan' ? planView() : UI.view === 'settings' ? settingsView() : dashboard();
+  view.innerHTML = UI.view === 'folder' ? folderView() : UI.view === 'plan' ? planView() : UI.view === 'settings' ? settingsView() : UI.view === 'wrapped' ? wrappedView() : dashboard();
   if (fresh) { UI.lastKey = key; window.scrollTo(0, 0); clearTimeout(render.t); render.t = setTimeout(() => view.classList.remove('enter'), 1800); }
   else if (focusSel) { const el = view.querySelector(focusSel); if (el) el.focus({ preventScroll: true }); }
   if (typeof drawTimer === 'function') drawTimer();
 }
 
+/* ===================== STUDY WRAPPED (read-only: computed from existing logs, never written back) ===================== */
+const pad2 = n => String(n).padStart(2, '0');
+function wrapRange(mode, off, kind) {
+  const t = today(), [ty, tm] = t.split('-').map(Number);
+  if (mode === 'week') {
+    const back = (Engine.dow(t) - UIP.weekStart + 7) % 7, start = Engine.addDays(t, -back + off * 7);
+    return { start, end: Engine.addDays(start, 6) };
+  }
+  if (mode === 'month') {
+    const idx = ty * 12 + tm - 1 + off, y = Math.floor(idx / 12), m = idx % 12;
+    return { start: `${y}-${pad2(m + 1)}-01`, end: `${y}-${pad2(m + 1)}-${pad2(new Date(y, m + 1, 0).getDate())}` };
+  }
+  if (kind === 'cal') { const y = ty + off; return { start: `${y}-01-01`, end: `${y}-12-31` }; }
+  const sy = (tm >= 9 ? ty : ty - 1) + off;                 // academic year runs 1 Sep to 31 Aug
+  return { start: `${sy}-09-01`, end: `${sy + 1}-08-31` };
+}
+function wrapDays() {                                       // date -> { min, sub: {subjectId: min} } from saved timer logs plus a running timer
+  const m = {}, add = (d, sid, mins) => { const o = m[d] = m[d] || { min: 0, sub: {} }; o.min += mins; o.sub[sid] = (o.sub[sid] || 0) + mins; };
+  S.logs.forEach(l => { if (l.source === 'timer' && l.minutes > 0) add(l.date, l.subjectId, l.minutes); });
+  if (typeof T !== 'undefined' && T) { const lv = liveByDay(); for (const d in lv) if (lv[d] > 0) add(d, T.subjectId, lv[d] / 60); }
+  return m;
+}
+function wrapStats(start, end, days) {
+  const tend = end < today() ? end : today();
+  const out = { total: 0, active: 0, best: null, sub: {}, done: 0, streak: 0 };
+  for (const d in days) if (d >= start && d <= end) {
+    const o = days[d]; out.total += o.min; out.active++;
+    if (!out.best || o.min > out.best.min) out.best = { date: d, min: o.min };
+    for (const k in o.sub) out.sub[k] = (out.sub[k] || 0) + o.sub[k];
+  }
+  const doneDates = new Set();
+  S.tasks.forEach(t => { if (t.done && t.doneAt > 1e11) { const d = Engine.todayStr(new Date(t.doneAt)); if (d >= start && d <= end) { out.done++; doneDates.add(d); } } });
+  const act = new Set([...doneDates, ...Object.keys(days).filter(d => days[d].min > 0), ...S.logs.filter(l => l.minutes > 0).map(l => l.date)]);
+  let run = 0;
+  for (let d = start; d <= tend; d = Engine.addDays(d, 1)) { run = act.has(d) ? run + 1 : 0; if (run > out.streak) out.streak = run; }
+  const top = Object.entries(out.sub).sort((a, b) => b[1] - a[1])[0];
+  out.top = top ? { id: top[0], min: top[1] } : null;
+  return out;
+}
+function wrapBuckets(mode, kind, start, end, days) {
+  if (mode === 'year') {
+    const [y0, m0] = start.split('-').map(Number), out = [];
+    for (let i = 0; i < 12; i++) {
+      const idx = y0 * 12 + m0 - 1 + i, y = Math.floor(idx / 12), m = idx % 12, key = `${y}-${pad2(m + 1)}`;
+      let min = 0; for (const d in days) if (d.startsWith(key)) min += days[d].min;
+      out.push({ key, min, go: key, label: new Intl.DateTimeFormat(S.settings.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m, 1))) });
+    }
+    return out;
+  }
+  const out = [];
+  for (let d = start; d <= end; d = Engine.addDays(d, 1)) out.push({ key: d, min: days[d] ? days[d].min : 0, future: d > today(), label: mode === 'week' ? fmtDate(d, { weekday: 'short' }) : String(+d.slice(8)) });
+  return out;
+}
+const dlt = m => (m < 0 ? '−' : '+') + fmtMin(Math.abs(m));
+function wrapInsight(mode, cur, prior, cmp, priorOK, range) {
+  const unit = { week: L('last week', 'الأسبوع اللي فات'), month: L('last month', 'الشهر اللي فات'), year: L('the previous year', 'السنة اللي فاتت') }[mode];
+  const parts = [];
+  if (!cur.total) return L('No timer time saved in this period yet. Press ▶ on any task and your focus minutes will show up here.', 'مفيش وقت تايمر متسجل في الفترة دي لسه. دوس ▶ على أي مهمة وهيظهر وقت تركيزك هنا.');
+  if (priorOK && cmp.total > 0) {
+    const diff = cur.total - cmp.total, pct = Math.abs(diff) / cmp.total;
+    if (pct < .1) parts.push(L(`Steady: within 10% of ${unit}.`, `ثابت: فرق أقل من ١٠٪ عن ${unit}.`));
+    else if (diff > 0) parts.push(L(`You studied ${fmtMin(diff)} more than ${unit}. Keep that rhythm.`, `ذاكرت ${fmtMin(diff)} زيادة عن ${unit}. كمّل على نفس الإيقاع.`));
+    else parts.push(L(`${fmtMin(-diff)} less than ${unit}. One extra short session would close most of that gap.`, `${fmtMin(-diff)} أقل من ${unit}. جلسة قصيرة زيادة هتقفل أغلب الفرق ده.`));
+  } else parts.push(L('No earlier period to compare with yet, so this one becomes your baseline.', 'مفيش فترة قبلها للمقارنة لسه، فالفترة دي هتبقى المرجع.'));
+  const soon = S.subjects.filter(s => s.examDate > today()).sort((a, b) => a.examDate < b.examDate ? -1 : 1)[0];
+  if (soon && Engine.diffDays(today(), soon.examDate) <= 21 && range.end >= today()) {
+    const share = (cur.sub[soon.id] || 0) / cur.total, dd = Engine.diffDays(today(), soon.examDate);
+    if (share < .15) parts.push(L(`Your nearest exam, ${name(soon.name)} (in ${dd} days), got only ${Math.round(share * 100)}% of your time. Give it a block soon.`, `أقرب امتحان، ${name(soon.name)} (بعد ${dd} يوم)، خد ${Math.round(share * 100)}٪ بس من وقتك. اديله بلوك قريب.`));
+  }
+  if (parts.length < 2 && cur.top) {
+    const share = Math.round(cur.top.min / cur.total * 100), s = subjectById(cur.top.id);
+    parts.push(share >= 60 && S.subjects.length > 1 && cur.active >= 2 ? L(`${share}% of your time went to ${name(s?.name)}. Check the other subjects are not slipping.`, `${share}٪ من وقتك راح على ${name(s?.name)}. اتأكد إن باقي المواد مش بتتأخر.`)
+      : cur.best ? L(`Your strongest day was ${fmtDate(cur.best.date)} with ${fmtMin(cur.best.min)}.`, `أقوى يوم كان ${fmtDate(cur.best.date)} بـ ${fmtMin(cur.best.min)}.`) : '');
+  }
+  return parts.filter(Boolean).join(' ');
+}
+function wrappedView() {
+  const W = UI.wr, days = wrapDays(), cur = wrapRange(W.mode, W.off, W.kind), prv = wrapRange(W.mode, W.off - 1, W.kind);
+  const inProg = cur.end >= today(), n = inProg ? Engine.diffDays(cur.start, today()) + 1 : null;
+  let cmpEnd = prv.end; if (n) { const e = Engine.addDays(prv.start, n - 1); if (e < cmpEnd) cmpEnd = e; }
+  const S1 = wrapStats(cur.start, cur.end, days), SP = wrapStats(prv.start, prv.end, days), SC = inProg ? wrapStats(prv.start, cmpEnd, days) : SP;
+  const priorOK = SP.total > 0 || SP.done > 0;
+  const [sy, sm] = cur.start.split('-').map(Number);
+  const mfmt = (o, d) => new Intl.DateTimeFormat(S.settings.lang === 'ar' ? 'ar-EG-u-nu-latn' : 'en-GB', { ...o, timeZone: 'UTC' }).format(Engine.toDate(d));
+  const label = W.mode === 'week' ? `${fmtDate(cur.start, { day: 'numeric', month: 'short' })} – ${fmtDate(cur.end, { day: 'numeric', month: 'short', year: 'numeric' })}`
+    : W.mode === 'month' ? mfmt({ month: 'long', year: 'numeric' }, cur.start)
+    : W.kind === 'cal' ? String(sy) : `${L('Academic year', 'السنة الدراسية')} ${sy}–${String(sy + 1).slice(2)}`;
+  const prevName = { week: L('last week', 'الأسبوع اللي فات'), month: L('last month', 'الشهر اللي فات'), year: W.kind === 'cal' ? L('last year', 'السنة اللي فاتت') : L('the previous academic year', 'السنة الدراسية اللي فاتت') }[W.mode];
+  const dMin = S1.total - SC.total, dDone = S1.done - SC.done;
+  const compare = !priorOK ? `<span class="muted">${L('No earlier data to compare yet.', 'مفيش بيانات قبل كده للمقارنة.')}</span>`
+    : `<span class="chip ${dMin > 0 ? 'good' : dMin < 0 ? 'amber' : ''}">${dMin === 0 ? L('Same as', 'زي') : dlt(dMin)} ${inProg ? L('vs same point', 'مقارنة بنفس النقطة من') : L('vs', 'مقارنة بـ')} ${prevName}</span> <span class="muted">${L('Full', 'الإجمالي')} ${prevName}: ${fmtMin(SP.total)}</span>`;
+  const buckets = wrapBuckets(W.mode, W.kind, cur.start, cur.end, days), max = Math.max(1, ...buckets.map(b => b.min)), bestKey = S1.best && W.mode !== 'year' ? S1.best.date : (buckets.reduce((a, b) => b.min > a.min ? b : a, { min: 0 }).key);
+  const bars = buckets.map((b, i) => {
+    const act = W.mode === 'year' ? `data-act="wgo" data-id="${b.go}"` : b.future ? 'disabled' : `data-act="day" data-id="${b.key}"`;
+    const showLab = W.mode !== 'month' || i % 5 === 0 || i === buckets.length - 1;
+    return `<button class="wb ${b.key === bestKey && b.min ? 'best' : ''}" ${act} title="${esc(b.label)}: ${fmtMin(b.min)}" aria-label="${esc(b.label)}: ${fmtMin(b.min)}"><i style="height:${Math.max(b.min ? 4 : 1, b.min / max * 100)}%"></i><small>${showLab ? esc(b.label) : '&nbsp;'}</small></button>`;
+  }).join('');
+  const subs = Object.entries(S1.sub).sort((a, b) => b[1] - a[1]);
+  const topS = S1.top && subjectById(S1.top.id);
+  const tile = (k, v, sub) => `<div class="card stat"><div class="k">${k}</div><div class="v num" style="font-size:24px">${v}</div><div class="muted">${sub || '&nbsp;'}</div></div>`;
+  const tabs = [['week', L('Weekly', 'أسبوعي')], ['month', L('Monthly', 'شهري')], ['year', L('Year', 'سنوي')]].map(([k, v]) => `<button data-act="wmode" data-id="${k}" class="${W.mode === k ? 'on' : ''}" aria-pressed="${W.mode === k}">${v}</button>`).join('');
+  return `<section class="card wrap-head">
+    <div class="row between"><h2 style="margin:0">✨ ${L('Study Wrapped', 'ملخص مذاكرتك')}</h2><div class="seg">${tabs}</div></div>
+    <div class="row between" style="margin-top:10px">
+      <div class="row"><button class="ic" data-act="woff" data-id="-1" aria-label="${L('Previous period', 'الفترة اللي قبلها')}">‹</button><b class="num" style="min-width:150px;text-align:center">${esc(label)}</b><button class="ic" data-act="woff" data-id="1" ${W.off >= 0 ? 'disabled' : ''} aria-label="${L('Next period', 'الفترة اللي بعدها')}">›</button>${W.off < 0 ? `<button data-act="wnow">${L('Now', 'دلوقتي')}</button>` : ''}</div>
+      <div class="row">${W.mode === 'year' ? `<div class="seg"><button data-act="wkind" data-id="acad" class="${W.kind === 'acad' ? 'on' : ''}">${L('Academic', 'دراسية')}</button><button data-act="wkind" data-id="cal" class="${W.kind === 'cal' ? 'on' : ''}">${L('Calendar', 'ميلادية')}</button></div>` : ''}
+        ${W.mode === 'week' ? `<div class="row" style="gap:6px;flex-wrap:nowrap"><span class="muted">${L('Week starts', 'الأسبوع يبدأ')}</span><select data-change="wstart" aria-label="${L('Week starts on', 'بداية الأسبوع')}" style="width:auto">${[[6, L('Saturday', 'السبت')], [0, L('Sunday', 'الأحد')], [1, L('Monday', 'الاثنين')]].map(([v, t]) => opt(String(v), t, String(UIP.weekStart))).join('')}</select></div>` : ''}</div></div>
+    <div style="margin-top:14px"><div class="k muted">${L('Timer study time', 'وقت المذاكرة بالتايمر')}${inProg ? ` · ${L('so far', 'لحد دلوقتي')}` : ''}</div>
+      <div class="v num" style="font-size:40px;font-weight:750;line-height:1.2">${fmtMin(S1.total)}</div><div class="row" style="gap:8px">${compare}</div></div></section>
+  <div class="wgrid">
+    ${tile(L('Completed tasks', 'مهام خلصت'), String(S1.done), !priorOK ? '' : `${dDone === 0 ? L('Same as', 'زي') : (dDone > 0 ? '+' : '−') + Math.abs(dDone)} ${L('vs', 'مقارنة بـ')} ${prevName}`)}
+    ${tile(L('Best day', 'أحسن يوم'), S1.best ? fmtMin(S1.best.min) : '—', S1.best ? fmtDate(S1.best.date) : L('No timer days yet', 'مفيش أيام لسه'))}
+    ${tile(L('Longest streak', 'أطول استمرارية'), `🔥 ${S1.streak} ${L(S1.streak === 1 ? 'day' : 'days', 'يوم')}`, L('Days in a row with study logged', 'أيام متتالية فيها مذاكرة'))}
+    ${tile(L('Top subject', 'أكتر مادة'), topS ? esc(name(topS.name)) : '—', topS ? `${fmtMin(S1.top.min)} · ${Math.round(S1.top.min / S1.total * 100)}%` : '')}
+    ${tile(L('Study days', 'أيام المذاكرة'), String(S1.active), S1.active ? `${L('Average', 'المتوسط')} ${fmtMin(S1.total / S1.active)}` : '')}
+  </div>
+  <section class="card"><h2>${W.mode === 'year' ? L('By month', 'حسب الشهر') : L('By day', 'حسب اليوم')}</h2>
+    <div class="charts-ltr"><div class="wbars ${W.mode}">${bars}</div></div>
+    <p class="muted" style="margin-top:8px">${W.mode === 'year' ? L('Tap a month to open it.', 'دوس على شهر عشان تفتحه.') : L('Tap a day for its summary.', 'دوس على يوم عشان تشوف تفاصيله.')}</p></section>
+  <div class="cols"><section class="card"><h2>${L('Time by subject', 'الوقت حسب المادة')}</h2>
+    ${subs.length ? subs.map(([id, m]) => `<div style="margin:8px 0"><div class="row between"><span class="row" style="gap:8px"><span class="dot" style="--c:${color(subjectById(id))}"></span>${esc(name(subjectById(id)?.name))}</span><b class="num">${fmtMin(m)} <span class="muted">· ${Math.round(m / S1.total * 100)}%</span></b></div><div class="meter"><i style="--w:${m / S1.total * 100}%;--c:${color(subjectById(id))}"></i></div></div>`).join('') : `<div class="muted">${L('Nothing timed in this period.', 'مفيش حاجة اتوقتت في الفترة دي.')}</div>`}</section>
+  <section class="card"><h2>💡 ${L('Insight', 'ملاحظة')}</h2><p style="margin:0;line-height:1.7">${esc(wrapInsight(W.mode, S1, SP, SC, priorOK, cur))}</p>
+    <p class="muted" style="margin-top:10px">${L('Study time counts only timer sessions (pauses excluded). Completed tasks are counted by the day you ticked them.', 'وقت المذاكرة بيتحسب من جلسات التايمر بس (من غير الوقفات). المهام بتتحسب بيوم ما علّمت عليها.')}</p></section></div>`;
+}
+
 /* ===================== ACTIONS, MODALS, TIMER, ICS, BACKUP ===================== */
 let toastTimer;
 function toast(msg, withUndo) {
-  const el = $('#toast');
+  lastToast = msg; if (!T && popOpen()) drawPop(); const el = $('#toast');
   el.innerHTML = `<div role="status"><span>${esc(msg)}</span>${withUndo ? `<button data-act="undo">↶ ${L('Undo', 'تراجع')}</button>` : ''}</div>`;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => el.innerHTML = '', withUndo ? 7000 : 3800);
@@ -1488,7 +1663,7 @@ function phaseEnd() {
     if (br) { T.phase = 'break'; T.len = br * 60; T.since = Date.now(); T.running = true; toast(L('Focus block done. Break time.', 'خلصت فترة التركيز. بريك.')); }
     else { T.phase = 'over'; toast(L('Time is up. Log your minutes.', 'الوقت خلص. سجّل الدقايق.')); }
   } else { T.phase = 'focus'; T.acc = 0; T.running = false; T.len = PRESETS[T.mode][0] * 60; toast(L('Break over. Ready for the next round?', 'البريك خلص. جاهز؟')); }
-  T.pane = 'open';                                          // the alert must be seen even if the timer was tucked away
+  if (!popOpen()) T.pane = 'open';                          // the alert must be seen even if the timer was tucked away
   beep(); saveTimer(); drawTimer();
 }
 function allocMinutes(per, minutes) {                       // whole minutes per day that add up to the rounded total
@@ -1513,37 +1688,205 @@ function finishTimer(completeTask) {
   if (completeTask) celebrate(subjectId, wasDone);
   toast(L(`Logged ${minutes} min`, `اتسجل ${minutes} دقيقة`), true);
 }
-function drawTimer() {
-  const dock = $('#dock'), fresh = !dock.innerHTML.trim();
-  clearInterval(tick); tick = null;
-  if (!T) { dock.innerHTML = ''; dock.className = ''; document.title = "Seif's Study Hub"; return; }
-  const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId), over = T.phase === 'over';
-  dock.className = (T.pane === 'notch' ? 'notch ' : '') + (fresh ? 'fresh' : '');
-  dock.innerHTML = `<div class="panel card" style="border-color:${color(s)}" role="group" aria-label="${L('Focus timer', 'تايمر التركيز')}">
-    <div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow" style="overflow-wrap:anywhere">${esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''))}</span>
-      <button class="ic" data-act="tpane" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Tuck the timer into the edge', 'اطوي التايمر على الحافة')}" title="${L('Collapse', 'طي')}"><span class="arr">›</span></button></div>
-    <div class="clock" id="clock">00:00</div>
-    <div class="muted center" id="status"></div>
-    <div class="row center" style="margin-top:8px"><button class="primary" data-act="tplay" ${over ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : (T.acc > 0 ? '▶ ' + L('Resume', 'كمّل') : '▶ ' + L('Start', 'ابدأ'))}</button>
+/* ---------- timer widget: in-app dock (draggable, tucks into an edge notch) and an optional pop-out window ---------- */
+let POP = null, popRestore = 'open', popPip = false, popAction = false, dragMoved = false, lastToast = '';
+const popOpen = () => { try { return !!POP && !POP.closed; } catch (e) { return false; } };
+const dockSide = () => UIP.side || (S.settings.lang === 'ar' ? 'l' : 'r');
+const fmtClock = sec => { sec = Math.floor(sec); const h = sec / 3600 | 0, m = sec % 3600 / 60 | 0; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); };
+
+function placeDock(dock) {
+  const side = dockSide();
+  dock.classList.toggle('sl', side === 'l'); dock.classList.toggle('sr', side === 'r');
+  if (UIP.by != null) {
+    const max = Math.max(8, innerHeight - (dock.offsetHeight || 0) - 8);
+    dock.style.bottom = Math.max(8, Math.min(UIP.by, max)) + 'px';
+  } else dock.style.bottom = '';
+}
+
+function timerHTML(kind) {
+  const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId), over = T.phase === 'over', pop = kind === 'pop', side = dockSide();
+  const title = esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''));
+  const playBtn = `<button class="primary" data-act="tplay" ${over ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : (T.acc > 0 ? '▶ ' + L('Resume', 'كمّل') : '▶ ' + L('Start', 'ابدأ'))}</button>`;
+  const arrowCollapse = pop ? (UIP.popCompact ? '⌄' : '⌃') : (side === 'r' ? '›' : '‹');
+  if (pop && UIP.popCompact) return `<div class="panel card cmp" style="border-color:${color(s)}"><div class="clock">00:00</div>${playBtn}<button class="ic" data-act="tpane" aria-label="${L('Expand', 'كبّر')}" title="${L('Expand', 'كبّر')}"><span class="arr">${arrowCollapse}</span></button></div>`;
+  const head = `<div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow dragh" style="overflow-wrap:anywhere">${title}</span>
+      <button class="ic" data-act="tpane" aria-expanded="${pop ? !UIP.popCompact : T.pane !== 'notch'}" aria-label="${pop ? L('Shrink to a mini bar', 'صغّر لشريط صغير') : L('Tuck the timer into the edge', 'اطوي التايمر على الحافة')}" title="${L('Collapse', 'طي')}"><span class="arr">${arrowCollapse}</span></button></div>`;
+  return `<div class="panel card" style="border-color:${color(s)}" role="group" aria-label="${L('Focus timer', 'تايمر التركيز')}">
+    ${pop ? '' : `<button class="grip" aria-label="${L('Move timer: drag, or use the arrow keys', 'حرّك التايمر: اسحبه أو استخدم الأسهم')}" title="${L('Drag to move', 'اسحب للتحريك')}"></button>`}${head}
+    <div class="clock" ${pop ? '' : 'id="clock"'}>00:00</div>
+    <div class="muted center status" ${pop ? '' : 'id="status"'}></div>
+    <div class="row center" style="margin-top:8px">${playBtn}
       <button data-act="treset" title="${L('Restart this block (time so far stays counted)', 'ابدأ البلوك من الأول (الوقت اللي فات بيفضل محسوب)')}">↺ ${L('Reset', 'ريسيت')}</button><button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
-    <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : ''}<button data-act="topts" aria-expanded="${!!T.opts}">⚙ ${L('Options', 'خيارات')}</button></div>
+    <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : ''}
+      ${pop ? `<button data-act="tback">↩ ${L('Back to the app', 'ارجع للتطبيق')}</button>` : `<button data-act="tpop" title="${L('Open the timer in its own small window', 'افتح التايمر في نافذة صغيرة لوحده')}">⧉ ${L('Pop-out', 'نافذة منفصلة')}</button>${'documentPictureInPicture' in window ? `<button data-act="tpip" title="${L('A small window that stays on top of other windows (Chrome / Edge)', 'نافذة صغيرة بتفضل فوق باقي النوافذ (Chrome / Edge)')}">📌 ${L('Keep on top', 'ثبّت فوق')}</button>` : ''}`}
+      <button data-act="topts" aria-expanded="${!!T.opts}">⚙ ${L('Options', 'خيارات')}</button></div>
     ${T.opts ? `<div class="row center" style="margin-top:8px">${[['p25', '25/5'], ['p50', '50/10'], ['custom', L('Custom', 'مخصص')], ['watch', L('Stopwatch', 'إيقاف')]].map(([k, v]) => `<button data-act="tmode" data-id="${k}" class="${T.mode === k ? 'primary' : ''}">${v}</button>`).join('')}</div>
       ${T.mode === 'custom' ? `<label style="margin-top:8px">${L('Minutes', 'دقايق')}<input type="number" min="1" max="240" value="${T.custom}" data-change="tcustom"></label>` : ''}
       <div class="row between" style="margin-top:8px"><button class="danger" data-act="tdiscard">${L('Discard session', 'تجاهل الجلسة')}</button></div>
-      <p class="muted" style="margin-top:8px">${L('This timer lives inside this tab or app window. It does not float over other programs.', 'التايمر ده جوه تاب أو نافذة البرنامج، ومبيظهرش فوق برامج تانية.')}</p>` : ''}</div>
-    <button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">‹</span></button>`;
-  const fmt = sec => { sec = Math.floor(sec); const h = sec / 3600 | 0, m = sec % 3600 / 60 | 0; return (h ? h + ':' : '') + String(m).padStart(2, '0') + ':' + String(sec % 60).padStart(2, '0'); };
-  const paint = () => {
-    if (!T) return;
-    if (T.running && T.len && elapsed() >= T.len) return phaseEnd();
-    const txt = fmt(T.len ? Math.max(0, T.len - elapsed()) : elapsed());
-    $('#clock').textContent = txt;
-    $('#status').textContent = `${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} · ${L('elapsed', 'عدّى')} ${fmt(elapsed())} · ${Math.floor(focusSeconds() / 60)} ${L('min to log', 'دقيقة هتتسجل')}`;
-    const tab = $('#dock .tab'); if (tab) tab.dataset.state = T.phase === 'over' ? 'over' : T.phase === 'break' ? 'break' : T.running ? 'run' : 'pause';
-    document.title = T.running ? txt + ' · Focus' : "Seif's Study Hub";
+      <p class="muted" style="margin-top:8px">${pop ? L('This window shows the same timer as the Study Hub. Keep the Study Hub open (it can be minimized).', 'النافذة دي بتعرض نفس تايمر الـ Study Hub. سيب الـ Study Hub مفتوح (ممكن يكون minimized).') : L('The dock stays inside this tab or app window. For a separate window, use Pop-out.', 'التايمر ده جوه التاب أو نافذة التطبيق. لو عايز نافذة لوحدها استخدم Pop-out.')}</p>` : ''}</div>
+    ${pop ? '' : `<button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">${side === 'r' ? '‹' : '›'}</span></button>`}`;
+}
+
+function paintAll() {
+  if (!T) return;
+  if (T.running && T.len && elapsed() >= T.len) return phaseEnd();
+  const txt = fmtClock(T.len ? Math.max(0, T.len - elapsed()) : elapsed());
+  const status = `${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} · ${L('elapsed', 'عدّى')} ${fmtClock(elapsed())} · ${Math.floor(focusSeconds() / 60)} ${L('min to log', 'دقيقة هتتسجل')}`;
+  const state = T.phase === 'over' ? 'over' : T.phase === 'break' ? 'break' : T.running ? 'run' : 'pause';
+  const roots = [$('#dock')]; if (popOpen()) { try { roots.push(POP.document.getElementById('dock')); } catch (e) { } }
+  roots.forEach(r => {
+    if (!r) return;
+    const c = r.querySelector('.clock'); if (c) c.textContent = txt;
+    const st = r.querySelector('.status'); if (st) st.textContent = status;
+    const tab = r.querySelector('.tab'); if (tab) tab.dataset.state = state;
+  });
+  document.title = T.running ? txt + ' · Focus' : "Seif's Study Hub";
+}
+
+function drawPop() {
+  if (!popOpen()) { POP = null; return; }
+  let host; try { host = POP.document.getElementById('dock'); } catch (e) { return; }
+  if (!host) return;
+  host.dataset.lost = '';
+  if (!T) {
+    host.className = 'pop';
+    host.innerHTML = `<div class="panel card"><p style="margin:0 0 10px">✓ ${esc(lastToast || L('Session finished.', 'الجلسة خلصت.'))}</p><button data-act="tback">${L('Close', 'إغلاق')}</button></div>`;
+    clearTimeout(drawPop.t); drawPop.t = POP.setTimeout(() => { try { if (!T) POP.close(); } catch (e) { } }, 2600);
+    return;
+  }
+  clearTimeout(drawPop.t);
+  host.className = 'pop' + (UIP.popCompact ? ' compact' : '');
+  host.innerHTML = timerHTML('pop');
+  try { POP.document.title = L('Study timer', 'تايمر المذاكرة'); POP.document.documentElement.dir = S.settings.lang === 'ar' ? 'rtl' : 'ltr'; } catch (e) { }
+}
+
+function drawTimer() {
+  const dock = $('#dock'), fresh = !dock.innerHTML.trim();
+  clearInterval(tick); tick = null;
+  if (!T) { dock.innerHTML = ''; dock.className = ''; dock.style.bottom = ''; document.title = "Seif's Study Hub"; drawPop(); return; }
+  dock.className = (T.pane === 'notch' ? 'notch ' : '') + (fresh ? 'fresh' : '');
+  dock.innerHTML = timerHTML('dock');
+  drawPop();
+  paintAll();
+  placeDock(dock);                                          // after the first paint, so the measured height is the real one
+  if (T && (T.running || popOpen())) tick = setInterval(paintAll, 500);
+}
+
+/* ---- pop-out window: a thin shell runs inside the window and calls back into this page, so there is one source of truth ---- */
+function popShell() {
+  var host = function () { try { var o = window.opener || window.__hubWin; return o && !o.closed && o.__hub ? o : null; } catch (e) { return null; } };
+  document.addEventListener('click', function (e) {
+    var el = e.target.closest && e.target.closest('[data-act]'), h = host();
+    if (el && !el.disabled && h) h.__hub.act(el.dataset.act, el.dataset.id);
+  });
+  document.addEventListener('change', function (e) { var h = host(); if (h && e.target.dataset && e.target.dataset.change) h.__hub.change(e.target.dataset.change, e.target.value); });
+  var step = function () {
+    var h = host(), d = document.getElementById('dock');
+    if (h) h.__hub.pop(window);
+    else if (d && d.dataset.lost !== '1') { d.dataset.lost = '1'; d.innerHTML = '<div class="panel card"><p style="margin:0">The Study Hub page was closed or reloaded. When it is open again this window reconnects by itself (if it stays blank, close it and press Pop-out again).</p></div>'; }
   };
-  paint();
-  if (T && T.running) { clearInterval(tick); tick = setInterval(paint, 500); }
+  setInterval(step, 500); step();
+  window.addEventListener('pagehide', function () { var h = host(); if (h) h.__hub.gone(window); });
+}
+const POPCSS = `html,body{margin:0;min-height:100%}body.popbody{padding:10px;overflow:auto}
+#dock.pop{position:static;width:auto;pointer-events:auto}#dock.pop .panel{margin:0;transform:none!important;opacity:1!important;visibility:visible!important}
+#dock.pop .panel.cmp{display:flex;align-items:center;gap:8px;padding:8px 10px}#dock.pop .panel.cmp .clock{font-size:30px;margin:0;flex:1;text-align:start}#dock.pop .panel.cmp button{padding:6px 10px}`;
+
+function attachPop(w, pip) {
+  POP = w; popPip = pip; popRestore = T && T.pane || 'open'; w.__hubWin = window;
+  const d = w.document;
+  d.title = L('Study timer', 'تايمر المذاكرة'); d.documentElement.lang = S.settings.lang; d.documentElement.dir = S.settings.lang === 'ar' ? 'rtl' : 'ltr';
+  if (!d.head) d.documentElement.appendChild(d.createElement('head'));
+  d.head.innerHTML = '<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">';
+  const st = d.createElement('style'); st.textContent = document.querySelector('style').textContent + POPCSS; d.head.appendChild(st);
+  d.body.className = 'popbody'; d.body.innerHTML = '<div id="dock" class="pop"></div>';
+  const sc = d.createElement('script'); sc.textContent = '(' + popShell.toString() + ')()'; d.body.appendChild(sc);
+  if (T && T.pane === 'open') { T.pane = 'notch'; saveTimer(); }       // the app's own dock tucks away while the window is out
+  drawTimer();
+}
+function popOut(pip) {
+  if (!T) return;
+  if (popOpen()) { try { POP.focus(); } catch (e) { } return; }
+  if (pip) {
+    documentPictureInPicture.requestWindow({ width: 340, height: 360 }).then(w => attachPop(w, true))
+      .catch(() => toast(L('Could not open the always-on-top window. Try Pop-out instead.', 'معرفتش أفتح النافذة اللي فوق. جرّب Pop-out.')));
+    return;
+  }
+  const iw = UIP.popCompact ? 250 : 340, ih = UIP.popCompact ? 92 : 470;
+  const w = window.open('', 'ssc_timer_pop', `popup=yes,width=${iw},height=${ih},left=${Math.max(0, screen.availWidth - iw - 30)},top=60`);
+  if (!w) return toast(L('The browser blocked the pop-up. Allow pop-ups for this site, then try again.', 'المتصفح منع النافذة. اسمح بالـ pop-ups للموقع ده وجرّب تاني.'));
+  attachPop(w, false);
+}
+function popResize() {
+  if (!popOpen() || popPip) return;
+  const iw = UIP.popCompact ? 250 : 340, ih = UIP.popCompact ? 92 : 470;
+  try { POP.resizeTo(iw + POP.outerWidth - POP.innerWidth, ih + POP.outerHeight - POP.innerHeight); } catch (e) { }
+}
+function popAct(act, id) {
+  popAction = true;
+  try {
+    if (act === 'tpane') { UIP.popCompact = !UIP.popCompact; saveUIP(); drawPop(); paintAll(); popResize(); }
+    else if (act === 'tback') { try { POP.close(); } catch (e) { } try { window.focus(); } catch (e) { } }
+    else if (['tplay', 'treset', 'tlog', 'tdone', 'topts', 'tmode', 'tdiscard'].includes(act)) onAction({ dataset: { act, id }, closest: () => null, disabled: false });
+  } finally { popAction = false; }
+}
+window.__hub = {
+  act: popAct,
+  change(k, v) { if (k === 'tcustom' && T) { T.custom = Math.min(240, Math.max(1, +v || 45)); setMode('custom'); } },
+  pop(w) {
+    if (!popOpen() || POP !== w) { POP = w; popRestore = 'open'; }     // adopt a window that outlived a reload of this page
+    let host = null; try { host = w.document.getElementById('dock'); } catch (e) { }
+    if (host && (host.dataset.lost === '1' || !host.innerHTML.trim())) drawPop();
+    if (T && !tick) tick = setInterval(paintAll, 500);
+    paintAll();
+  },
+  gone(w) {
+    if (POP !== w) return;
+    POP = null;
+    if (T && popRestore !== 'notch' && T.pane === 'notch') { T.pane = 'open'; saveTimer(); }
+    drawTimer();
+  }
+};
+
+/* ---- dragging the dock (or sliding the edge tab up and down) ---- */
+function initDockDrag() {
+  let drag = null;
+  document.addEventListener('pointerdown', e => {
+    const h = e.target.closest && e.target.closest('#dock .grip, #dock .tab, #dock .dragh');
+    if (!h || e.button > 0 || $('#dock').classList.contains('pop')) return;
+    const dock = $('#dock'), r = dock.getBoundingClientRect();
+    drag = { id: e.pointerId, h, x: e.clientX, y: e.clientY, left: r.left, bottom: innerHeight - r.bottom, moved: false, tab: h.classList.contains('tab') };
+    try { h.setPointerCapture(e.pointerId); } catch (x) { }
+  });
+  document.addEventListener('pointermove', e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && Math.hypot(dx, dy) < 6) return;
+    drag.moved = dragMoved = true;
+    const dock = $('#dock'); dock.classList.add('dragging');
+    dock.style.bottom = Math.max(8, Math.min(innerHeight - dock.offsetHeight - 8, drag.bottom - dy)) + 'px';
+    if (!drag.tab) { dock.style.left = Math.max(0, Math.min(innerWidth - dock.offsetWidth, drag.left + dx)) + 'px'; dock.style.right = 'auto'; }
+  });
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const d = drag; drag = null;
+    if (!d.moved) return;
+    const dock = $('#dock'), r = dock.getBoundingClientRect();
+    if (!d.tab) UIP.side = r.left + r.width / 2 < innerWidth / 2 ? 'l' : 'r';
+    UIP.by = Math.round(parseFloat(dock.style.bottom) || 0); saveUIP();
+    dock.classList.remove('dragging'); dock.style.left = ''; dock.style.right = '';
+    drawTimer();
+    setTimeout(() => { dragMoved = false; }, 0);
+  };
+  document.addEventListener('pointerup', end); document.addEventListener('pointercancel', end);
+  document.addEventListener('keydown', e => {
+    if (!e.target.classList || !e.target.classList.contains('grip')) return;
+    const k = e.key, dock = $('#dock'), cur = UIP.by != null ? UIP.by : parseFloat(getComputedStyle(dock).bottom) || 82;
+    if (k === 'ArrowUp') UIP.by = cur + 24; else if (k === 'ArrowDown') UIP.by = Math.max(8, cur - 24);
+    else if (k === 'ArrowLeft') UIP.side = 'l'; else if (k === 'ArrowRight') UIP.side = 'r'; else return;
+    e.preventDefault(); saveUIP(); drawTimer();
+    const g = $('#dock .grip'); if (g) g.focus({ preventScroll: true });
+  });
 }
 
 /* ---------- files ---------- */
@@ -1654,7 +1997,9 @@ function onAction(el) {
       mutateReplace(fresh); UI.view = 'settings'; render(); toast(L('Cleared. Set your exam dates, then add tasks.', 'اتمسحت. حدد مواعيد الامتحانات وبعدين ضيف المهام.'), true); } break;
     case 'tplay': playPause(); break;
     case 'tmode': setMode(id); break;
-    case 'tpane': togglePane(); break;
+    case 'tpane': if (dragMoved) { dragMoved = false; break; } togglePane(); break;
+    case 'tpop': popOut(false); break;
+    case 'tpip': popOut(true); break;
     case 'treset': resetTimer(); break;
     case 'topts': T.opts = !T.opts; saveTimer(); drawTimer(); break;
     case 'swap': swapModal(b); break;
@@ -1664,9 +2009,17 @@ function onAction(el) {
     case 'day': dayModal(id); break;
     case 'addapart': { const v = $('#apartPick') && $('#apartPick').value; if (v) { editApart.add(v); drawApart(); } break; }
     case 'rmapart': editApart.delete(id); drawApart(); break;
+    case 'wmode': UI.wr.mode = id; UI.wr.off = 0; render(); break;
+    case 'woff': UI.wr.off = Math.min(0, UI.wr.off + +id); render(); break;
+    case 'wnow': UI.wr.off = 0; render(); break;
+    case 'wkind': UI.wr.kind = id; UI.wr.off = 0; render(); break;
+    case 'wgo': { const [y, m] = id.split('-').map(Number), [ty, tm] = today().split('-').map(Number); UI.wr = { ...UI.wr, mode: 'month', off: (y * 12 + m) - (ty * 12 + tm) }; render(); break; }
+    case 'notes': UIP.notesOpen = !UIP.notesOpen; saveUIP(); render(); { const b = $('.npill'); if (b) b.focus({ preventScroll: true }); } break;
+    case 'nhide': UIP.dismissed[id] = 1; saveUIP(); render(); break;
+    case 'nrestore': UIP.dismissed = {}; saveUIP(); render(); break;
     case 'tlog': finishTimer(false); break;
     case 'tdone': finishTimer(true); break;
-    case 'tdiscard': if (focusSeconds() < 60 || confirm(L('Discard this session? Its time will not be logged.', 'تتجاهل الجلسة دي؟ وقتها مش هيتسجل.'))) { T = null; saveTimer(); drawTimer(); } break;
+    case 'tdiscard': if (focusSeconds() < 60 || (popAction && popOpen() ? POP : window).confirm(L('Discard this session? Its time will not be logged.', 'تتجاهل الجلسة دي؟ وقتها مش هيتسجل.'))) { T = null; saveTimer(); drawTimer(); } break;
   }
 }
 
@@ -1675,6 +2028,7 @@ function onChange(el) {
   switch (el.dataset.change) {
     case 'crunch': mutate(st => { st.settings.crunch = el.checked; touch(st.settings); }); break;
     case 'check': toggleTask(id, el.checked); break;
+    case 'wstart': UIP.weekStart = +v; saveUIP(); UI.wr.off = 0; render(); break;
     case 'spread': mutate(st => { st.settings.spread = el.checked; touch(st.settings); }); break;
     case 'note': if (taskById(id).note !== v.trim()) mutate(st => { const t = st.tasks.find(x => x.id === id); t.note = v.trim(); t.noteClearedAt = t.note ? undefined : Date.now(); touch(t); }, 'note', true); break;
     case 'set': if (v !== '') mutate(st => { st.settings[k] = el.type === 'number' ? Math.min(16, Math.max(0, +v)) : v; touch(st.settings); }, 'setting', true); redrawOnBlur(); break;
@@ -1735,6 +2089,8 @@ function onSubmit(form) {
 
 function init() {
   S = loadState(); save();
+  initDockDrag();
+  addEventListener('resize', () => { if (T) placeDock($('#dock')); });
   document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) onAction(el); else if (e.target.id === 'modal') closeModal(); });
   document.addEventListener('change', e => { if (e.target.dataset.change) onChange(e.target); });
   document.addEventListener('submit', e => { e.preventDefault(); onSubmit(e.target); });
