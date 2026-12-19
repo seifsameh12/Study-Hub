@@ -255,6 +255,11 @@ textarea{resize:vertical}
 #adkDrawer.open .adk-panel{transform:none;visibility:visible;transition:transform .45s var(--ease)}
 .adk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
 .adk-panel .adk-body{flex:1;overflow:auto;padding:22px 18px 40px;text-align:center}
+
+/* logged-session edits */
+.logedit{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
+.logedit summary{cursor:pointer;color:var(--cyan);font-size:13.5px}
+.lrow{border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-top:8px;background:var(--surface)}
 </style>
 </head>
 <body>
@@ -646,7 +651,11 @@ const Engine = (() => {
       out[coll] = [...map.values()].filter(x => !gone[x.id]);
     }
     const logs = new Map(out.logs.map(l => [l.id, l]));
-    for (const l of incoming.logs || []) if (!logs.has(l.id)) { logs.set(l.id, l); stats.logs++; }
+    for (const l of incoming.logs || []) {
+      const c = logs.get(l.id);
+      if (!c) { logs.set(l.id, l); stats.logs++; }
+      else if ((l.ed || 0) > (c.ed || 0)) { logs.set(l.id, l); stats.updated++; }      // a session edited later on the other device (new date or minutes)
+    }
     out.logs = [...logs.values()].filter(l => !gone[l.id]);
     for (const k of ['lost', 'extra']) {
       out[k] = out[k] || {};
@@ -770,7 +779,7 @@ function sanitize(raw) {
     events: (raw.events || []).map(e => ({ ...e, id: id(e.id), name: String(e.name || '').slice(0, 100), date: date(e.date) || undefined, days: (e.days || []).map(Number) })),
     deadlines: (raw.deadlines || []).map(d => ({ ...d, id: id(d.id), subjectId: id(d.subjectId), title: bi(d.title), date: date(d.date), kind: CATS.includes(d.kind) ? d.kind : 'Project' })).filter(d => d.date),
     tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, qs: cleanQs(t.qs), apart: (Array.isArray(t.apart) ? t.apart : []).map(id).filter(Boolean).slice(0, 30), postponedCount: num(t.postponedCount, 0, 0, 999) })),
-    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined })).filter(l => l.date),
+    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined, ed: +l.ed > 0 ? +l.ed : undefined, adj: Number.isFinite(+l.adj) && Math.round(+l.adj) ? Math.round(+l.adj) : undefined })).filter(l => l.date),
     lost: map(raw.lost), extra: map(raw.extra),
     pins: (raw.pins || []).filter(p => date(p.date)).map(p => ({ taskId: id(p.taskId), date: p.date, hours: num(p.hours, 1, 0.1, 16), move: !!p.move })),
     deleted: Object.fromEntries(Object.keys(raw.deleted || {}).map(k => [id(k), 1]))
@@ -1174,6 +1183,7 @@ function folderView() {
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
         <div class="acts">${t.done ? '' : `<button class="ic go" data-act="ttimer" data-id="${t.id}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>`}
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
+          ${S.logs.some(l => l.taskId === t.id && l.minutes > 0) || t.done ? `<button class="ic" data-act="tlogs" data-id="${t.id}" title="${L('Logged time: edit date or add minutes', 'الوقت المسجل: عدّل التاريخ أو ضيف دقايق')}" aria-label="${L('Logged time', 'الوقت المسجل')}">⏱</button>` : ''}
           <button class="ic qbtn" data-act="qbank" data-id="${t.id}" title="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}" aria-label="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}">❓${qBadge(t)}</button>
           <button class="ic" data-act="edit" data-id="${t.id}" title="${L('Edit', 'تعديل')}">✎</button></div></div>`).join('') || `<div class="empty">${L('Nothing here.', 'مفيش حاجة هنا.')}</div>`}</div></section>
     <div class="row"><button data-act="undo" ${undoStack.length ? '' : 'disabled'}>↶ ${L('Undo', 'تراجع')}</button></div>`;
@@ -1385,7 +1395,7 @@ function wrappedView() {
   </div>
   <section class="card"><h2>${W.mode === 'year' ? L('By month', 'حسب الشهر') : L('By day', 'حسب اليوم')}</h2>
     <div class="charts-ltr"><div class="wbars ${W.mode}">${bars}</div></div>
-    <p class="muted" style="margin-top:8px">${W.mode === 'year' ? L('Tap a month to open it.', 'دوس على شهر عشان تفتحه.') : L('Tap a day for its summary.', 'دوس على يوم عشان تشوف تفاصيله.')}</p></section>
+    <p class="muted" style="margin-top:8px">${W.mode === 'year' ? L('Tap a month to open it.', 'دوس على شهر عشان تفتحه.') : L('Tap a day for its summary. There you can also move a session to another date or add minutes.', 'دوس على يوم عشان تشوف تفاصيله. ومن هناك تقدر تنقل جلسة لتاريخ تاني أو تضيف دقايق.')}</p></section>
   <div class="cols"><section class="card"><h2>${L('Time by subject', 'الوقت حسب المادة')}</h2>
     ${subs.length ? subs.map(([id, m]) => `<div style="margin:8px 0"><div class="row between"><span class="row" style="gap:8px"><span class="dot" style="--c:${color(subjectById(id))}"></span>${esc(name(subjectById(id)?.name))}</span><b class="num">${fmtMin(m)} <span class="muted">· ${Math.round(m / S1.total * 100)}%</span></b></div><div class="meter"><i style="--w:${m / S1.total * 100}%;--c:${color(subjectById(id))}"></i></div></div>`).join('') : `<div class="muted">${L('Nothing timed in this period.', 'مفيش حاجة اتوقتت في الفترة دي.')}</div>`}</section>
   <section class="card"><h2>💡 ${L('Insight', 'ملاحظة')}</h2><p style="margin:0;line-height:1.7">${esc(wrapInsight(W.mode, S1, SP, SC, priorOK, cur))}</p>
@@ -1544,10 +1554,10 @@ function closeAdhkar() {
 addEventListener('keydown', e => { if (e.key === 'Escape' && ADK) { e.stopImmediatePropagation(); closeAdhkar(); } }, true);
 const adhkarOn = () => UIP.adhkar !== false;
 function askBefore(cb) { if (adhkarOn()) showAdhkar('before', cb); else cb(); }
-function askAfter(cb) {                                     // the clock stops first, so reading never counts as study time
+function askAfter(cb, force) {                              // the clock stops first, so reading never counts as study time; nothing is logged until Done or Skip
   if (!T) return;
   if (T.running) { closeRun(Date.now()); saveTimer(); drawTimer(); }
-  if (adhkarOn() && focusSeconds() >= 5) showAdhkar('after', cb); else cb();
+  if (adhkarOn() && (force || focusSeconds() >= 1)) showAdhkar('after', cb); else cb();
 }
 
 /* drawer on the right edge */
@@ -1788,7 +1798,8 @@ function applyMove(id, toDate) {
 }
 
 /* ---------- day summary ---------- */
-function dayModal(date) {
+function dayModal(date, editOpen) {
+  LOGCTX = { kind: 'day', date };
   const d0 = today(); if (date > d0) date = d0;
   const prev = Engine.addDays(date, -1), next = Engine.addDays(date, 1);
   const logs = S.logs.filter(l => l.date === date && l.minutes > 0), groups = {};
@@ -1808,7 +1819,61 @@ function dayModal(date) {
     ${list.length ? `<h3>${L('Studied with the timer', 'اللي اتذاكر بالتايمر')}</h3>${list.map(line).join('')}` : ''}
     ${done.length ? `<h3 style="margin-top:12px">${L('Completed this day', 'اللي خلصته في اليوم ده')}</h3>${done.map(t => `<div style="padding:3px 0">✓ ${esc(name(t.title))} <span class="muted">· ${esc(name(subjectById(t.subjectId)?.name))}</span></div>`).join('')}` : ''}
     ${Object.keys(other).length ? `<h3 style="margin-top:12px">${L('Also logged (not timed)', 'اتسجل كمان (من غير تايمر)')}</h3>${Object.values(other).map(line).join('')}` : ''}
+    ${logs.length ? `<details class="logedit" ${editOpen ? 'open' : ''}><summary>✎ ${L('Edit logged sessions (date or minutes)', 'تعديل الجلسات المسجلة (التاريخ أو الدقايق)')}</summary>
+      <p class="muted" style="margin:6px 0">${L('Logging by calendar day stays the default. Use this only to move a late-night session back a day, or to add minutes you forgot.', 'التسجيل بيفضل على يوم التقويم. استخدمه بس لو عايز ترجّع جلسة بعد نص الليل ليوم قبله، أو تضيف دقايق نسيتها.')}</p>
+      ${logs.map(l => logRow(l, false)).join('')}</details>` : ''}
     <div class="row between" style="margin-top:14px"><button data-act="day" data-id="${prev}">${L('Previous day', 'اليوم اللي قبله')}</button><button data-act="day" data-id="${next}" ${date >= d0 ? 'disabled' : ''}>${L('Next day', 'اليوم اللي بعده')}</button></div>`);
+}
+
+/* ---------- optional edits of a logged session: move its date, or add / remove a few minutes (same record, no extra sessions) ---------- */
+let LOGCTX = null;
+const srcLabel = l => l.source === 'timer' ? L('timer', 'تايمر') : l.source === 'manual' ? L('manual entry', 'إدخال يدوي') : L('checked off', 'علّمت عليها');
+function logRow(l, showDate) {
+  const t = l.taskId && taskById(l.taskId), title = t ? name(t.title) : l.label ? name(l.label) : L('Revision', 'مراجعة'), at = l.at ? new Date(l.at) : null;
+  const time = at && !isNaN(at) ? String(at.getHours()).padStart(2, '0') + ':' + String(at.getMinutes()).padStart(2, '0') : '';
+  return `<div class="lrow" data-log="${esc(l.id)}">
+    <div class="row between" style="flex-wrap:nowrap;gap:8px"><span class="row" style="flex-wrap:nowrap;gap:8px;min-width:0"><span class="dot" style="--c:${color(subjectById(l.subjectId))}"></span><b style="overflow-wrap:anywhere">${esc(title)}</b></span><b class="num">${fmtMin(l.minutes)}</b></div>
+    <div class="muted">${esc(name(subjectById(l.subjectId)?.name))} · ${srcLabel(l)}${showDate ? ' · ' + fmtDate(l.date, { weekday: 'short', day: 'numeric', month: 'short' }) : ''}${time ? ' · ' + L('logged at', 'اتسجلت الساعة') + ' ' + time : ''}${l.adj ? ` · ${l.adj > 0 ? '+' : '−'}${Math.abs(l.adj)}m ${L('manual', 'يدوي')}` : ''}</div>
+    <div class="row" style="margin-top:6px;gap:8px"><span class="muted">${L('Date', 'التاريخ')}</span><input type="date" id="ld_${esc(l.id)}" value="${l.date}" min="2020-01-01" max="${today()}" style="width:auto"><button data-act="logdate" data-id="${esc(l.id)}">${L('Move', 'انقل')}</button></div>
+    <div class="row" style="margin-top:6px;gap:8px"><span class="muted">${L('Add manual minutes', 'ضيف دقايق يدوي')}</span><input type="number" id="lm_${esc(l.id)}" value="10" step="1" min="-720" max="720" inputmode="numeric" style="width:84px" aria-label="${L('Minutes to add (negative to correct)', 'دقايق للإضافة (سالب للتصحيح)')}"><button data-act="logadd" data-id="${esc(l.id)}">${L('Apply', 'طبّق')}</button></div></div>`;
+}
+function redrawLogCtx() {
+  if (!LOGCTX) return;
+  if (LOGCTX.kind === 'day') dayModal(LOGCTX.date, true); else taskTimeModal(LOGCTX.id);
+}
+function taskTimeModal(taskId) {
+  const t = taskById(taskId); if (!t) return;
+  LOGCTX = { kind: 'task', id: taskId };
+  const logs = S.logs.filter(l => l.taskId === taskId && l.minutes > 0).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
+  const total = logs.reduce((a, l) => a + l.minutes, 0);
+  openModal(`<div class="row between"><h2 style="margin:0">⏱ ${L('Logged time', 'الوقت المسجل')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <div class="muted" style="margin:4px 0 10px">${esc(name(t.title))} · <b class="num">${fmtMin(total)}</b> ${L('in total', 'إجمالي')}</div>
+    ${logs.length ? logs.map(l => logRow(l, true)).join('') : `<div class="banner">${L('No time is logged for this task yet. Add the minutes you studied as one manual entry:', 'مفيش وقت متسجل للمهمة دي لسه. ضيف الدقايق اللي ذاكرتها كإدخال يدوي واحد:')}
+      <div class="row" style="margin-top:8px;gap:8px"><input type="date" id="nm_date" value="${today()}" min="2020-01-01" max="${today()}" style="width:auto"><input type="number" id="nm_min" value="30" min="1" max="720" step="1" style="width:84px"><button class="primary" data-act="lognew" data-id="${taskId}">${L('Add', 'ضيف')}</button></div></div>`}`);
+}
+function logEditDone(msg) { toast(msg, true); redrawLogCtx(); }
+function moveLogDate(id) {
+  const l = S.logs.find(x => x.id === id), el = $('#ld_' + id), v = el && el.value;
+  if (!l || !/^\d{4}-\d\d-\d\d$/.test(v || '') || v > today() || v < '2020-01-01') return toast(L('Pick a valid date that is not in the future.', 'اختار تاريخ صحيح مش في المستقبل.'));
+  if (v === l.date) return toast(L('That is already its date.', 'ده تاريخها فعلًا.'));
+  const from = l.date, m = l.minutes;
+  mutate(st => { const x = st.logs.find(a => a.id === id); x.date = v; x.ed = Date.now(); }, 'logdate');
+  logEditDone(L(`Moved ${fmtMin(m)} from ${fmtDate(from)} to ${fmtDate(v)}`, `اتنقلت ${fmtMin(m)} من ${fmtDate(from)} لـ ${fmtDate(v)}`));
+}
+function addLogMinutes(id) {
+  const l = S.logs.find(x => x.id === id), el = $('#lm_' + id), n = Math.round(Number(el && el.value));
+  if (!l || !Number.isFinite(n) || n === 0 || Math.abs(n) > 720) return toast(L('Enter a number of minutes, like 20 (or -5 to correct).', 'اكتب عدد دقايق، زي 20 (أو -5 للتصحيح).'));
+  const now = l.minutes + n;
+  if (now < 1) return toast(L('That would leave less than 1 minute. Use a smaller correction.', 'ده هيسيب أقل من دقيقة. استخدم تصحيح أصغر.'));
+  if (now > 1440) return toast(L('A single log cannot pass 24 hours.', 'التسجيل الواحد ميعديش ٢٤ ساعة.'));
+  mutate(st => { const x = st.logs.find(a => a.id === id); x.minutes = now; x.adj = (x.adj || 0) + n; if (!x.adj) delete x.adj; x.ed = Date.now(); }, 'logadd');
+  logEditDone(L(`${n > 0 ? 'Added' : 'Removed'} ${Math.abs(n)}m, the session is now ${fmtMin(now)}`, `${n > 0 ? 'اتضافت' : 'اتشالت'} ${Math.abs(n)} دقيقة، الجلسة بقت ${fmtMin(now)}`));
+}
+function addManualLog(taskId) {
+  const t = taskById(taskId), d = $('#nm_date') && $('#nm_date').value, n = Math.round(Number($('#nm_min') && $('#nm_min').value));
+  if (!t || !/^\d{4}-\d\d-\d\d$/.test(d || '') || d > today() || d < '2020-01-01' || !(n >= 1 && n <= 720)) return toast(L('Enter a date (not in the future) and 1 to 720 minutes.', 'اكتب تاريخ (مش في المستقبل) و١ لـ٧٢٠ دقيقة.'));
+  mutate(st => addLog(st, { date: d, taskId, subjectId: t.subjectId, minutes: n, source: 'manual', rev: false, label: { en: t.title.en, ar: t.title.ar }, ed: Date.now() }), 'lognew');
+  logEditDone(L(`Added ${fmtMin(n)} to ${fmtDate(d)}`, `اتضافت ${fmtMin(n)} في ${fmtDate(d)}`));
 }
 
 /* ---------- focus timer (timestamp based, survives backgrounding and reload) ---------- */
@@ -2245,6 +2310,10 @@ function onAction(el) {
     case 'movecustom': { const d = $('#moveDate').value; if (d) applyMove(id, d); break; }
     case 'range': UI.range = +id; render(); break;
     case 'day': dayModal(id); break;
+    case 'tlogs': taskTimeModal(id); break;
+    case 'logdate': moveLogDate(id); break;
+    case 'logadd': addLogMinutes(id); break;
+    case 'lognew': addManualLog(id); break;
     case 'addapart': { const v = $('#apartPick') && $('#apartPick').value; if (v) { editApart.add(v); drawApart(); } break; }
     case 'rmapart': editApart.delete(id); drawApart(); break;
     case 'wmode': UI.wr.mode = id; UI.wr.off = 0; render(); break;
@@ -2266,7 +2335,7 @@ function onAction(el) {
     case 'nhide': UIP.dismissed[id] = 1; saveUIP(); render(); break;
     case 'nrestore': UIP.dismissed = {}; saveUIP(); render(); break;
     case 'tlog': askAfter(() => finishTimer(false)); break;
-    case 'tdone': askAfter(() => finishTimer(true)); break;
+    case 'tdone': askAfter(() => finishTimer(true), true); break;
     case 'tdiscard': if (focusSeconds() < 60 || (popAction && popOpen() ? POP : window).confirm(L('Discard this session? Its time will not be logged.', 'تتجاهل الجلسة دي؟ وقتها مش هيتسجل.'))) { T = null; saveTimer(); drawTimer(); } break;
   }
 }
