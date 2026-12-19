@@ -218,6 +218,43 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 .wb small{font-size:10.5px;color:var(--ink2);white-space:nowrap;height:14px}
 .wbars.month{gap:2px}
 .chip.good{border-color:var(--emerald);color:var(--emerald)}
+
+/* questions & revision bank */
+textarea{resize:vertical}
+.btnlike{display:inline-flex;align-items:center;gap:6px;padding:8px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface);cursor:pointer;width:auto}
+.qcard{border:1px solid var(--line);border-radius:12px;padding:10px 12px;background:var(--surface)}
+.qcard.solved{opacity:.72;border-color:rgba(16,185,129,.45)}
+.qcard.solved .qtext{text-decoration:line-through;text-decoration-color:rgba(16,185,129,.6)}
+.qtext{font-weight:600;white-space:pre-wrap;overflow-wrap:anywhere;flex:1}
+.qatext{white-space:pre-wrap;overflow-wrap:anywhere;margin-top:6px;color:var(--ink2)}
+.qa summary{cursor:pointer;color:var(--cyan);font-size:13px;margin-top:6px}
+.qsw{flex:none;font-size:12.5px}
+.qimg{display:block;max-width:100%;max-height:160px;border-radius:10px;margin-top:8px;cursor:zoom-in;border:1px solid var(--line)}
+.qimg.zoom{max-height:none;cursor:zoom-out}
+.qthumb{height:44px;border-radius:8px;border:1px solid var(--line);vertical-align:middle}
+.qn{font-size:10px;margin-inline-start:3px;color:var(--cyan)}
+.qchip{cursor:pointer;background:transparent;font:inherit;font-size:11.5px;padding:1px 8px}
+.qform{margin-top:14px;padding-top:12px;border-top:1px solid var(--line)}
+
+/* adhkar: drawer on the right edge and the start / finish prompts */
+.adk-text{font-family:"Amiri","Scheherazade New","Noto Naskh Arabic","Traditional Arabic","Geeza Pro","Segoe UI",serif;font-size:clamp(21px,3.4vw,27px);line-height:2.15;direction:rtl;text-align:center;margin:0 0 4px;color:#f3efe2}
+.adk-par{text-align:center;padding:2px 4px}
+.adk-div{position:relative;height:1px;width:58%;margin:18px auto;background:linear-gradient(90deg,transparent,rgba(212,175,95,.75),transparent)}
+.adk-div::after{content:"✦";position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:11px;color:rgba(212,175,95,.95);background:#141a2a;padding:0 9px;line-height:1}
+.adk-ov{position:fixed;inset:0;z-index:90;display:grid;place-items:center;padding:14px;background:rgba(5,8,14,.84);backdrop-filter:blur(6px);animation:pop .3s var(--ease)}
+.adk-card{width:min(660px,100%);max-height:94vh;display:flex;flex-direction:column;border-radius:20px;border:1px solid rgba(212,175,95,.35);background:#141a2a;box-shadow:0 30px 80px rgba(0,0,0,.6)}
+.adk-card .adk-body{overflow:auto;padding:22px 16px 8px}
+.adk-btns{display:flex;justify-content:center;gap:10px;padding:12px;border-top:1px solid var(--line)}
+#adkDrawer{position:fixed;z-index:55;top:0;bottom:0;right:0;width:0;pointer-events:none}
+.adk-tab{position:fixed;right:0;top:34vh;width:28px;height:76px;padding:0;display:grid;place-items:center;border:0;color:#fff;font-size:20px;pointer-events:auto;
+  border-radius:16px 0 0 16px;background:linear-gradient(180deg,#b8923f,#7c5a1c);box-shadow:-6px 0 22px -8px rgba(212,175,95,.65);transition:width .25s var(--ease),opacity .25s}
+.adk-tab:hover,.adk-tab:focus-visible{width:34px}
+#adkDrawer.open .adk-tab{opacity:0;pointer-events:none}
+.adk-panel{position:fixed;top:0;bottom:0;right:0;width:min(520px,94vw);display:flex;flex-direction:column;pointer-events:auto;background:#141a2a;border-left:1px solid rgba(212,175,95,.35);
+  box-shadow:-20px 0 60px rgba(0,0,0,.55);transform:translateX(105%);visibility:hidden;transition:transform .45s var(--ease),visibility 0s .45s}
+#adkDrawer.open .adk-panel{transform:none;visibility:visible;transition:transform .45s var(--ease)}
+.adk-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-bottom:1px solid var(--line)}
+.adk-panel .adk-body{flex:1;overflow:auto;padding:22px 18px 40px;text-align:center}
 </style>
 </head>
 <body>
@@ -597,6 +634,10 @@ const Engine = (() => {
           if (!win.done && other.done && !((win.undoneAt || 0) > (other.doneAt || 0))) { win.done = true; win.doneAt = other.doneAt; }
           if (!win.note && other.note && !win.noteClearedAt) win.note = other.note;
           win.postponedCount = Math.max(cur.postponedCount || 0, inc.postponedCount || 0);
+          const qm = new Map();                        // questions merge one by one (newest edit wins), then deletions apply
+          for (const q of [...(other.qs || []), ...(win.qs || [])]) { const c = qm.get(q.id); if (!c || (q.u || 0) >= (c.u || 0)) qm.set(q.id, q); }
+          const qs = [...qm.values()].filter(q => !gone[q.id]).sort((a, b) => (a.at || 0) - (b.at || 0));
+          if (qs.length) win.qs = qs; else delete win.qs;
           if (win.done && !cur.done) stats.completed++;
         }
         if (incNewer) stats.updated++;
@@ -728,7 +769,7 @@ function sanitize(raw) {
     subjects: raw.subjects.map(s => ({ ...s, id: id(s.id), name: bi(s.name), color: /^#[0-9a-f]{6}$/i.test(s.color) ? s.color : '#8b5cf6', examDate: date(s.examDate), examTime: /^\d\d:\d\d$/.test(s.examTime) ? s.examTime : '09:00' })),
     events: (raw.events || []).map(e => ({ ...e, id: id(e.id), name: String(e.name || '').slice(0, 100), date: date(e.date) || undefined, days: (e.days || []).map(Number) })),
     deadlines: (raw.deadlines || []).map(d => ({ ...d, id: id(d.id), subjectId: id(d.subjectId), title: bi(d.title), date: date(d.date), kind: CATS.includes(d.kind) ? d.kind : 'Project' })).filter(d => d.date),
-    tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, apart: (Array.isArray(t.apart) ? t.apart : []).map(id).filter(Boolean).slice(0, 30), postponedCount: num(t.postponedCount, 0, 0, 999) })),
+    tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, qs: cleanQs(t.qs), apart: (Array.isArray(t.apart) ? t.apart : []).map(id).filter(Boolean).slice(0, 30), postponedCount: num(t.postponedCount, 0, 0, 999) })),
     logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined })).filter(l => l.date),
     lost: map(raw.lost), extra: map(raw.extra),
     pins: (raw.pins || []).filter(p => date(p.date)).map(p => ({ taskId: id(p.taskId), date: p.date, hours: num(p.hours, 1, 0.1, 16), move: !!p.move })),
@@ -755,7 +796,7 @@ function save() {
 /* Every user change goes through here so it can be undone */
 /* quiet = save now, redraw later (so typing in a field is never interrupted) */
 function mutate(fn, label, quiet) {
-  undoStack.push({ snap: JSON.stringify(S), label: label || '' });
+  undoStack.push({ snap: JSON.stringify(S, snapRep), label: label || '' });
   if (undoStack.length > 40) undoStack.shift();
   fn(S);
   save();
@@ -764,21 +805,37 @@ function mutate(fn, label, quiet) {
 function undo() {
   const u = undoStack.pop();
   if (!u) return toast(L('Nothing to undo', 'مفيش حاجة ترجع فيها'));
-  const cur = S, old = JSON.parse(u.snap), now = Date.now();
+  const cur = S, old = JSON.parse(u.snap, snapRev), now = Date.now();
   old.deleted = old.deleted || {};
+  for (const t of old.tasks) { const c = cur.tasks.find(x => x.id === t.id); if (c) { if (c.qs) t.qs = c.qs; else delete t.qs; } }   // questions have their own edit flow: undo never drops them
   // tombstone anything the undone step created, and restamp what it changed, so Smart Merge agrees
   for (const coll of ['logs', 'tasks', 'subjects', 'deadlines', 'events']) {
     const before = new Map(old[coll].map(x => [x.id, x]));
     for (const x of cur[coll]) if (!before.has(x.id)) old.deleted[x.id] = 1;
     if (coll === 'logs') continue;
-    const after = new Map(cur[coll].map(x => [x.id, JSON.stringify(x)]));
-    for (const x of old[coll]) if (after.get(x.id) !== JSON.stringify(x)) { x.updatedAt = now; delete old.deleted[x.id]; if (coll === 'tasks' && !x.done) x.undoneAt = now; }
+    const after = new Map(cur[coll].map(x => [x.id, JSON.stringify(x, snapRep)]));
+    for (const x of old[coll]) if (after.get(x.id) !== JSON.stringify(x, snapRep)) { x.updatedAt = now; delete old.deleted[x.id]; if (coll === 'tasks' && !x.done) x.undoneAt = now; }
   }
   for (const x of old.logs) delete old.deleted[x.id];
   old.settings.lang = cur.settings.lang;
   S = old; save(); render();
   toast(L('Undone', 'تم التراجع'));
 }
+/* Questions & revision notes live on the task (task.qs). Images are small JPEG data URLs. */
+const MAX_IMG = 1500000;
+function cleanQs(v) {
+  if (!Array.isArray(v)) return undefined;
+  const out = v.filter(q => q && typeof q === 'object' && q.id).slice(0, 300).map(q => ({
+    id: String(q.id).replace(/[^\w\-:.]/g, '').slice(0, 60), q: String(q.q || '').slice(0, 2000), a: String(q.a || '').slice(0, 2000), solved: !!q.solved,
+    img: typeof q.img === 'string' && /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/.test(q.img) && q.img.length <= MAX_IMG ? q.img : '',
+    at: +q.at || 0, u: +q.u || 0 })).filter(q => q.id && q.q.trim());
+  return out.length ? out : undefined;
+}
+const imgBytes = () => S.tasks.reduce((a, t) => a + (t.qs || []).reduce((b, q) => b + (q.img ? q.img.length : 0), 0), 0);
+/* undo snapshots keep each image once, by reference, so 40 undo steps never multiply the storage */
+const IMG_ID = new Map(), IMG_STR = [];
+const snapRep = (k, v) => { if (k === 'img' && typeof v === 'string' && v.length > 500) { let i = IMG_ID.get(v); if (i == null) { i = IMG_STR.push(v) - 1; IMG_ID.set(v, i); } return '@img' + i; } return v; };
+const snapRev = (k, v) => k === 'img' && typeof v === 'string' && v.startsWith('@img') ? (IMG_STR[+v.slice(4)] || '') : v;
 const touch = o => { o.updatedAt = Date.now(); return o; };
 
 /* ---------- view preferences (kept apart from study data: never exported, merged or synced) ---------- */
@@ -840,6 +897,7 @@ function blockRow(b, i) {
         ${t ? `<span class="chip">${esc(catName(t.cat))}</span>` : `<span class="chip cyan">${L('Auto revision', 'مراجعة تلقائية')}</span>`}
         ${b.parts ? `<span class="chip cyan">${L('Part', 'جزء')} ${b.part}/${b.parts}</span>` : ''}
         ${t && t.tier === 2 ? `<span class="chip">${L('Tier 2', 'أولوية ٢')}</span>` : ''}
+        ${t ? `<button class="chip qchip" data-act="qbank" data-id="${t.id}" title="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}">❓${qsOf(t).length ? ' ' + qCount(t).o + '/' + qsOf(t).length : ''}</button>` : ''}
         ${dl ? `<span class="chip ${b.late ? 'red' : 'amber'}">⏰ ${esc(name(dl.title))} · ${fmtDate(dl.date)}</span>` : ''}
         ${b.pulled ? `<span class="chip cyan">+ ${L('Pulled ahead', 'مسحوبة بدري')}</span>` : ''}${b.moved ? `<span class="chip cyan">⇄ ${L('Moved here', 'اتنقلت هنا')}</span>` : ''}
         ${t && t.postponedCount ? `<span class="chip red">↻ ${t.postponedCount}</span>` : ''}
@@ -1116,6 +1174,7 @@ function folderView() {
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
         <div class="acts">${t.done ? '' : `<button class="ic go" data-act="ttimer" data-id="${t.id}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>`}
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
+          <button class="ic qbtn" data-act="qbank" data-id="${t.id}" title="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}" aria-label="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}">❓${qBadge(t)}</button>
           <button class="ic" data-act="edit" data-id="${t.id}" title="${L('Edit', 'تعديل')}">✎</button></div></div>`).join('') || `<div class="empty">${L('Nothing here.', 'مفيش حاجة هنا.')}</div>`}</div></section>
     <div class="row"><button data-act="undo" ${undoStack.length ? '' : 'disabled'}>↶ ${L('Undo', 'تراجع')}</button></div>`;
 }
@@ -1152,6 +1211,7 @@ function settingsView() {
       <label>${L('Study start, normal day', 'بداية المذاكرة يوم عادي')}<input type="time" value="${esc(s.startNormal)}" data-change="set" data-k="startNormal"></label>
       <label>${L('Study start, busy day', 'بداية المذاكرة يوم مزحوم')}<input type="time" value="${esc(s.startBusy)}" data-change="set" data-k="startBusy"></label></div>
       <label class="switch" style="margin-top:14px"><input type="checkbox" data-change="spread" ${s.spread !== false ? 'checked' : ''}>${L('Spread numbered items (Rehearsal 1, 2, 3…) over separate days', 'وزّع المهام المرقمة (بروفة ١، ٢، ٣…) على أيام مختلفة')}</label>
+      <label class="switch" style="margin-top:14px"><input type="checkbox" data-change="adhkar" ${UIP.adhkar !== false ? 'checked' : ''}>${L('Show the adhkar prompt when the timer first starts and when I stop & log', 'اعرض الأذكار لما التايمر يبدأ ولما أوقف وأسجّل')}</label>
       <p class="muted">${L('For one specific pair, use Edit task → "Never on the same day as".', 'لمهمتين معينتين، استخدم تعديل المهمة ← "مش في نفس اليوم مع".')}</p>
       <h3 style="margin-top:14px">${L('University days', 'أيام الجامعة')}</h3><div class="days">${wd.map((d, i) => `<label><input type="checkbox" data-change="uni" data-id="${i}" ${s.uniDays.includes(i) ? 'checked' : ''}>${d}</label>`).join('')}</div></section>
     <section class="card"><h2>${L('Busy events (basketball, gym…)', 'المشاغل (باسكت، جيم…)')}</h2>
@@ -1176,6 +1236,7 @@ function settingsView() {
       <button data-act="baseline">${L('Restart pace tracking from today', 'ابدأ حساب السرعة من النهارده')}</button>
       <button data-act="sample">${L('Reload sample data', 'رجّع البيانات التجريبية')}</button>
       <button class="danger" data-act="clear">${L('Reset / Clear all tasks', 'امسح كل المهام')}</button></div>
+      ${imgBytes() ? `<p class="muted" style="margin-top:10px">${sizeNotice()}</p>` : ''}
       <p class="muted" style="margin-top:10px">${L('Data lives only in this browser on this device. Export regularly.', 'البيانات محفوظة في المتصفح ده بس. اعمل Export كل فترة.')}</p></section>
   </div>`;
 }
@@ -1329,6 +1390,178 @@ function wrappedView() {
     ${subs.length ? subs.map(([id, m]) => `<div style="margin:8px 0"><div class="row between"><span class="row" style="gap:8px"><span class="dot" style="--c:${color(subjectById(id))}"></span>${esc(name(subjectById(id)?.name))}</span><b class="num">${fmtMin(m)} <span class="muted">· ${Math.round(m / S1.total * 100)}%</span></b></div><div class="meter"><i style="--w:${m / S1.total * 100}%;--c:${color(subjectById(id))}"></i></div></div>`).join('') : `<div class="muted">${L('Nothing timed in this period.', 'مفيش حاجة اتوقتت في الفترة دي.')}</div>`}</section>
   <section class="card"><h2>💡 ${L('Insight', 'ملاحظة')}</h2><p style="margin:0;line-height:1.7">${esc(wrapInsight(W.mode, S1, SP, SC, priorOK, cur))}</p>
     <p class="muted" style="margin-top:10px">${L('Study time counts only timer sessions (pauses excluded). Completed tasks are counted by the day you ticked them.', 'وقت المذاكرة بيتحسب من جلسات التايمر بس (من غير الوقفات). المهام بتتحسب بيوم ما علّمت عليها.')}</p></section></div>`;
+}
+
+/* ===================== QUESTIONS & REVISION BANK, ADHKAR DRAWER AND PROMPTS ===================== */
+
+/* ---------- Questions & Revision Notes (stored on the task as task.qs) ---------- */
+const Q = { taskId: '', filter: 'all', editing: '', img: '', busy: false };
+const IMG_SOFT = 1500000, IMG_HARD = 3000000;
+const fmtKB = n => n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB' : Math.round(n / 1000) + ' KB';
+const qsOf = t => (t && t.qs) || [];
+
+function sizeNotice() {
+  const n = imgBytes();
+  if (!n) return `<span class="muted">${L('Images are shrunk to about 100 KB each. They are saved in this browser and added to JSON backups.', 'الصور بتتصغّر لحوالي ١٠٠ كيلوبايت. بتتحفظ في المتصفح وبتتضاف لنسخ JSON.')}</span>`;
+  const cls = n >= IMG_SOFT ? 'amber' : '';
+  return `<span class="chip ${cls}">🖼 ${fmtKB(n)} ${L('of images saved', 'صور محفوظة')}</span> <span class="muted">${n >= IMG_SOFT
+    ? L('That is getting heavy for browser storage (about 5 MB shared by everything) and your backup file. Consider deleting images you no longer need.', 'ده بقى تقيل على تخزين المتصفح (حوالي ٥ ميجا لكل حاجة) وعلى ملف النسخة. فكّر تمسح صور مش محتاجها.')
+    : L('Backups grow by the same amount.', 'النسخ الاحتياطية بتكبر بنفس المقدار.')}${n >= IMG_HARD - 400000 ? ' ' + L(`New images stop at ${fmtKB(IMG_HARD)}.`, `الصور الجديدة بتتوقف عند ${fmtKB(IMG_HARD)}.`) : ''}</span>`;
+}
+
+function qbankModal(taskId) {
+  const t = taskById(taskId); if (!t) return;
+  Object.assign(Q, { taskId, filter: Q.taskId === taskId ? Q.filter : 'all', editing: '', img: '' });
+  const s = subjectById(t.subjectId);
+  openModal(`<div class="row between"><h2 style="margin:0">❓ ${L('Questions & Revision Notes', 'أسئلة وملاحظات المراجعة')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <div class="muted" style="margin:4px 0 10px"><span class="dot" style="--c:${color(s)}"></span> ${esc(name(t.title))} · ${esc(name(s?.name))}</div>
+    <div class="row" id="qfilters"></div>
+    <div class="stack" id="qlist" style="margin-top:10px"></div>
+    <form data-form="q" class="form qform" id="qform" autocomplete="off"></form>`);
+  drawQ(); drawQForm();
+}
+function drawQ() {
+  const t = taskById(Q.taskId), box = $('#qlist'); if (!t || !box) return;
+  const all = qsOf(t), open = all.filter(q => !q.solved).length, solved = all.length - open;
+  $('#qfilters').innerHTML = [['all', L('All', 'الكل'), all.length], ['open', L('To review', 'للمراجعة'), open], ['solved', L('Solved', 'اتحلت'), solved]]
+    .map(([k, v, n]) => `<button data-act="qfilter" data-id="${k}" class="${Q.filter === k ? 'primary' : ''}" aria-pressed="${Q.filter === k}">${v} · ${n}</button>`).join('');
+  const list = all.filter(q => Q.filter === 'all' || (Q.filter === 'solved') === q.solved);
+  box.innerHTML = list.map(q => `<div class="qcard ${q.solved ? 'solved' : ''}" data-q="${esc(q.id)}">
+      <div class="row between" style="flex-wrap:nowrap;align-items:flex-start;gap:10px">
+        <div class="qtext" dir="auto">${esc(q.q)}</div>
+        <label class="switch qsw" title="${L('Mark as solved', 'علّم إنها اتحلت')}"><input type="checkbox" data-change="qsolve" data-id="${esc(q.id)}" ${q.solved ? 'checked' : ''}>${q.solved ? L('Solved', 'اتحلت') : L('Review', 'مراجعة')}</label></div>
+      ${q.img ? `<img class="qimg" src="${q.img}" alt="" data-act="qzoom" tabindex="0" role="button" aria-label="${L('Enlarge image', 'كبّر الصورة')}">` : ''}
+      ${q.a ? `<details class="qa"><summary>${L('Hint / answer / trap', 'تلميح / إجابة / فخ')}</summary><div dir="auto" class="qatext">${esc(q.a)}</div></details>` : ''}
+      <div class="row" style="margin-top:6px"><button class="ic" data-act="qedit" data-id="${esc(q.id)}" title="${L('Edit', 'تعديل')}">✎</button><button class="ic no" data-act="qdel" data-id="${esc(q.id)}" title="${L('Delete', 'حذف')}">🗑</button></div></div>`).join('')
+    || `<div class="empty">${all.length ? L('Nothing in this filter.', 'مفيش حاجة في الفلتر ده.') : L('No questions yet. Add the ones you get stuck on, then review them before the exam.', 'مفيش أسئلة لسه. ضيف اللي بتتعثر فيه وراجعه قبل الامتحان.')}</div>`;
+}
+function drawQForm() {
+  const f = $('#qform'); if (!f) return;
+  const q = Q.editing ? qsOf(taskById(Q.taskId)).find(x => x.id === Q.editing) : null;
+  f.innerHTML = `<h3 class="full" style="margin:6px 0 0">${q ? L('Edit question', 'تعديل السؤال') : L('Add a question', 'ضيف سؤال')}</h3>
+    <label class="full">${L('Question', 'السؤال')}<textarea name="q" rows="3" maxlength="2000" required dir="auto" placeholder="${L('Type the question…', 'اكتب السؤال…')}">${esc(q ? q.q : '')}</textarea></label>
+    <label class="full">${L('Hint, answer or trap (optional)', 'تلميح أو إجابة أو فخ (اختياري)')}<textarea name="a" rows="2" maxlength="2000" dir="auto">${esc(q ? q.a : '')}</textarea></label>
+    <div class="full row" style="gap:8px"><label class="btnlike">🖼 ${L('Add image', 'ضيف صورة')}<input type="file" accept="image/*" data-change="qfile" hidden></label>
+      <span id="qprev">${Q.img ? `<img class="qthumb" src="${Q.img}" alt=""> <button type="button" class="ic" data-act="qimgclear" aria-label="${L('Remove image', 'شيل الصورة')}">✕</button>` : ''}</span></div>
+    <div class="full" id="qsize">${sizeNotice()}</div>
+    <div class="full row" style="justify-content:flex-end">${q ? `<button type="button" data-act="qcancel">${L('Cancel', 'إلغاء')}</button>` : ''}<button class="primary">${q ? L('Save', 'حفظ') : '+ ' + L('Add', 'إضافة')}</button></div>`;
+  const prev = $('#qprev'); if (prev && Q.img) prev.innerHTML = `<img class="qthumb" src="${Q.img}" alt=""> <button type="button" class="ic" data-act="qimgclear" aria-label="${L('Remove image', 'شيل الصورة')}">✕</button>`;
+}
+function shrinkImage(file) {                                 // -> Promise<dataURL> (JPEG, longest side 1000px)
+  return new Promise((res, rej) => {
+    const fr = new FileReader();
+    fr.onerror = () => rej(new Error('read'));
+    fr.onload = () => {
+      const im = new Image();
+      im.onerror = () => rej(new Error('decode'));
+      im.onload = () => {
+        const k = Math.min(1, 1000 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(im.width * k)); c.height = Math.max(1, Math.round(im.height * k));
+        const g = c.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.drawImage(im, 0, 0, c.width, c.height);
+        let out = c.toDataURL('image/jpeg', 0.72);
+        if (out.length > 300000) out = c.toDataURL('image/jpeg', 0.5);
+        res(out);
+      };
+      im.src = fr.result;
+    };
+    fr.readAsDataURL(file);
+  });
+}
+async function qPickFile(input) {
+  const file = input.files && input.files[0]; if (!file) return;
+  const note = $('#qsize');
+  try {
+    const url = await shrinkImage(file), cur = Q.editing ? (qsOf(taskById(Q.taskId)).find(x => x.id === Q.editing) || {}).img || '' : '';
+    if (imgBytes() - cur.length + url.length > IMG_HARD) { Q.img = ''; if (note) note.innerHTML = `<span class="chip red">${L('Image not added: the saved images would pass', 'الصورة مااتضافتش: الصور المحفوظة هتعدّي')} ${fmtKB(IMG_HARD)}.</span> <span class="muted">${L('Delete some old images first.', 'امسح شوية صور قديمة الأول.')}</span>`; return; }
+    Q.img = url; const prev = $('#qprev'); if (prev) prev.innerHTML = `<img class="qthumb" src="${url}" alt=""> <button type="button" class="ic" data-act="qimgclear" aria-label="${L('Remove image', 'شيل الصورة')}">✕</button>`;
+    if (note) note.innerHTML = sizeNotice() + ` <span class="muted">(+${fmtKB(url.length)})</span>`;
+  } catch (e) { if (note) note.innerHTML = `<span class="chip red">${L('Could not read that image.', 'معرفتش أقرا الصورة دي.')}</span>`; }
+  input.value = '';
+}
+function qSave(form) {
+  const t = taskById(Q.taskId); if (!t) return;
+  const f = Object.fromEntries(new FormData(form)), text = String(f.q || '').trim(); if (!text) return;
+  const now = Date.now(), a = String(f.a || '').trim();
+  const task = S.tasks.find(x => x.id === Q.taskId);
+  task.qs = task.qs || [];
+  if (Q.editing) { const q = task.qs.find(x => x.id === Q.editing); if (q) Object.assign(q, { q: text, a, img: Q.img, u: now }); }
+  else task.qs.push({ id: uid('q'), q: text, a, solved: false, img: Q.img, at: now, u: now });
+  touch(task); save(); Q.editing = ''; Q.img = '';
+  drawQ(); drawQForm(); render();
+}
+function qUpdate(id, fn) {
+  const task = S.tasks.find(x => x.id === Q.taskId), q = task && (task.qs || []).find(x => x.id === id); if (!q) return;
+  fn(q, task); q.u = Date.now(); touch(task); save(); drawQ(); render();
+}
+function qDelete(id) {
+  if (!confirm(L('Delete this question?', 'تحذف السؤال ده؟'))) return;
+  const task = S.tasks.find(x => x.id === Q.taskId); if (!task) return;
+  task.qs = (task.qs || []).filter(x => x.id !== id); if (!task.qs.length) delete task.qs;
+  S.deleted[id] = 1; touch(task); save(); if (Q.editing === id) { Q.editing = ''; Q.img = ''; drawQForm(); }
+  drawQ(); $('#qsize') && ($('#qsize').innerHTML = sizeNotice()); render();
+}
+const qCount = t => { const n = qsOf(t).length, o = qsOf(t).filter(q => !q.solved).length; return { n, o }; };
+const qBadge = t => { const { n, o } = qCount(t); return n ? `<span class="qn" title="${L(`${o} to review of ${n}`, `${o} للمراجعة من ${n}`)}">${o}/${n}</span>` : ''; };
+
+/* ---------- Adhkar: drawer and prompts. Arabic text only, no labels above it ---------- */
+const ADHKAR = {
+  before: [
+    ["اللَّهُمَّ إِنِّي أَسْأَلُكَ فَهْمَ النَّبِيِّينَ، وَحِفْظَ الْمُرْسَلِينَ وَالْمَلَائِكَةِ الْمُقَرَّبِينَ، وَأَنْ تَجْعَلَ لِسَانِي عَامِرًا بِذِكْرِكَ، وَقَلْبِي بِخَشْيَتِكَ، وَبَدَنِي بِطَاعَتِكَ، فَأَنْتَ حَسْبِي وَنِعْمَ الْوَكِيلُ."],
+    ["اللَّهُمَّ يَا مُعَلِّمَ إِبْرَاهِيمَ عَلِّمْنِي، وَيَا مُفَهِّمَ سُلَيْمَانَ فَهِّمْنِي، وَيَا مُؤْتِيَ لُقْمَانَ الْحِكْمَةَ آتِنِي الْحِكْمَةَ وَفَصْلَ الْخِطَابِ، اللَّهُمَّ عَلِّمْنِي مَا يَنْفَعُنِي وَانْفَعْنِي بِمَا عَلَّمْتَنِي."],
+    ["﴿رَبِّ اشْرَحْ لِي صَدْرِي ۝ وَيَسِّرْ لِي أَمْرِي ۝ وَاحْلُلْ عُقْدَةً مِنْ لِسَانِي ۝ يَفْقَهُوا قَوْلِي﴾.", "﴿وَقُلْ رَبِّ زِدْنِي عِلْمًا﴾."],
+    ["اللَّهُمَّ إِنِّي أَسْأَلُكَ عِلْمًا نَافِعًا، وَرِزْقًا طَيِّبًا، وَعَمَلًا مُتَقَبَّلًا."],
+    ["اللَّهُمَّ اجْعَلْ مَا أَتَعَلَّمُهُ عِلْمًا نَافِعًا، وَسَخِّرْهُ لِي فِي حَيَاتِي، اللَّهُمَّ لَا تَجْعَلْنِي أَحْفَظُ عِلْمًا لَا أَعْمَلُ بِهِ، وَاجْعَلْ كُلَّ مَعْلُومَةٍ أَدْرُسُهَا نُورًا فِي عَقْلِي وَقَلْبِي.", "اللَّهُمَّ أَعِنِّي عَلَى مُذَاكَرَتِي، وَبَارِكْ لِي فِي وَقْتِي وَجُهْدِي، وَاهْدِنِي لِمَا فِيهِ خَيْرُ دِينِي وَدُنْيَايَ."],
+    ["اللَّهُمَّ إِنِّي عَبْدُكَ وَابْنُ عَبْدِكَ وَابْنُ أَمَتِكَ، نَاصِيَتِي بِيَدِكَ، مَاضٍ فِي حُكْمِكَ، عَدْلٌ فِي قَضَائِكَ، أَسْأَلُكَ بِكُلِّ اسْمٍ هُوَ لَكَ، سَمَّيْتَ بِهِ نَفْسَكَ، أَوْ أَنْزَلْتَهُ فِي كِتَابِكَ، أَوْ عَلَّمْتَهُ أَحَدًا مِنْ خَلْقِكَ، أَنْ تَفْتَحَ لِي أَبْوَابَ عِلْمِكَ، وَتُيَسِّرَ لِي كُلَّ صَعْبٍ، وَتَشْرَحَ لِي صَدْرِي، وَتُنَوِّرَ عَقْلِي، وَتَجْعَلَ التَّوْفِيقَ حَلِيفِي فِي دِرَاسَتِي وَامْتِحَانَاتِي، اللَّهُمَّ لَا تَكِلْنِي إِلَى نَفْسِي طَرْفَةَ عَيْنٍ، وَكُنْ عَوْنِي وَسَنَدِي، إِنَّكَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ."],
+    ["اللَّهُمَّ بَارِكْ لِي فِي وَقْتِي، وَلَا تَجْعَلْ جُهْدِي يَضِيعُ، وَلَا تَحْرِمْنِي ثَمَرَةَ سَعْيِي، وَرُدَّ إِلَيَّ دُعَائِي، وَأَغْنِنِي بِفَضْلِكَ عَمَّنْ سِوَاكَ، وَأَصْلِحْ لِي شَأْنِي، وَاشْرَحْ لِي صَدْرِي، وَيَسِّرْ لِي أَمْرِي، وَاحْلُلْ عُقْدَةً مِنْ لِسَانِي يَفْقَهُوا قَوْلِي."],
+    ["﴿وَلَوْلَا فَضْلُ اللَّهِ عَلَيْكَ وَرَحْمَتُهُ لَهَمَّتْ طَائِفَةٌ مِنْهُمْ أَنْ يُضِلُّوكَ وَمَا يُضِلُّونَ إِلَّا أَنْفُسَهُمْ وَمَا يَضُرُّونَكَ مِنْ شَيْءٍ ۚ وَأَنْزَلَ اللَّهُ عَلَيْكَ الْكِتَابَ وَالْحِكْمَةَ وَعَلَّمَكَ مَا لَمْ تَكُنْ تَعْلَمُ ۚ وَكَانَ فَضْلُ اللَّهِ عَلَيْكَ عَظِيمًا﴾ [النِّسَاء: ١١٣]"],
+    ["اللَّهُمَّ صَلِّ عَلَى سَيِّدِنَا مُحَمَّدٍ الْفَاتِحِ لِمَا أُغْلِقَ، وَالْخَاتِمِ لِمَا سَبَقَ، النَّاصِرِ الْحَقَّ بِالْحَقِّ، وَالْهَادِي إِلَى صِرَاطِكَ الْمُسْتَقِيمِ، وَعَلَى آلِهِ وَصَحْبِهِ حَقَّ قَدْرِهِ وَمِقْدَارِهِ الْعَظِيمِ."]
+  ],
+  after: [
+    ["اللَّهُمَّ إِنِّي اسْتَوْدَعْتُكَ مَا قَرَأْتُ وَمَا حَفِظْتُ وَمَا تَعَلَّمْتُ، فَرُدَّهُ إِلَيَّ عِنْدَ حَاجَتِي إِلَيْهِ، إِنَّكَ عَلَى كُلِّ شَيْءٍ قَدِيرٌ."],
+    ["اللَّهُمَّ إِنِّي أَسْأَلُكَ أَنْ تُثَبِّتَ مَا تَعَلَّمْتُ فِي قَلْبِي وَعَقْلِي، وَأَنْ تَنْفَعَنِي بِمَا عَلَّمْتَنِي، وَتُعَلِّمَنِي مَا يَنْفَعُنِي، وَتَزِيدَنِي عِلْمًا."],
+    ["الْحَمْدُ لِلَّهِ الَّذِي بِنِعْمَتِهِ تَتِمُّ الصَّالِحَاتُ، اللَّهُمَّ لَكَ الْحَمْدُ عَلَى مَا يَسَّرْتَ لِي مِنْ مُذَاكَرَةٍ وَفَهْمٍ، وَأَسْأَلُكَ التَّوْفِيقَ وَالْبَرَكَةَ فِيمَا تَعَلَّمْتُ."],
+    ["اللَّهُمَّ صَلِّ وَسَلِّمْ وَبَارِكْ عَلَى سَيِّدِنَا مُحَمَّدٍ وَعَلَى آلِهِ وَصَحْبِهِ أَجْمَعِينَ."]
+  ]
+};
+const adhkarHTML = kind => (ADHKAR[kind] || ADHKAR.before).map(g => `<div class="adk-par">${g.map(l => `<p class="adk-text" lang="ar" dir="rtl">${esc(l)}</p>`).join('')}</div>`).join('<div class="adk-div" role="separator"></div>');
+
+let ADK = null;                                              // the prompt that is on screen: { doc, cb }
+function showAdhkar(kind, cb) {
+  if (ADK) return;
+  const doc = popAction && popOpen() ? POP.document : document;
+  const ov = doc.createElement('div'); ov.className = 'adk-ov'; ov.id = 'adkOverlay'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true');
+  ov.innerHTML = `<div class="adk-card"><div class="adk-body">${adhkarHTML(kind)}</div>
+    <div class="adk-btns"><button class="primary" data-act="adkdone">${L('Done', 'تم')}</button><button data-act="adkskip">${L('Skip', 'تخطي')}</button></div></div>`;
+  doc.body.appendChild(ov); ADK = { doc, cb, ov };
+  const b = ov.querySelector('[data-act=adkdone]'); if (b) b.focus({ preventScroll: true });
+}
+function closeAdhkar() {
+  if (!ADK) return;
+  const { ov, cb } = ADK; ADK = null;
+  try { ov.remove(); } catch (e) { }
+  if (cb) cb();
+}
+addEventListener('keydown', e => { if (e.key === 'Escape' && ADK) { e.stopImmediatePropagation(); closeAdhkar(); } }, true);
+const adhkarOn = () => UIP.adhkar !== false;
+function askBefore(cb) { if (adhkarOn()) showAdhkar('before', cb); else cb(); }
+function askAfter(cb) {                                     // the clock stops first, so reading never counts as study time
+  if (!T) return;
+  if (T.running) { closeRun(Date.now()); saveTimer(); drawTimer(); }
+  if (adhkarOn() && focusSeconds() >= 5) showAdhkar('after', cb); else cb();
+}
+
+/* drawer on the right edge */
+let adkOpen = false;
+function drawAdkDrawer() {
+  let d = $('#adkDrawer');
+  if (!d) { d = document.createElement('div'); d.id = 'adkDrawer'; document.body.appendChild(d); }
+  const k = UIP.adkKind === 'after' ? 'after' : 'before';
+  d.className = adkOpen ? 'open' : '';
+  d.innerHTML = `<button class="adk-tab" data-act="adkdrawer" aria-expanded="${adkOpen}" aria-controls="adkPanel" aria-label="${L('Adhkar', 'الأذكار')}" title="${L('Adhkar', 'الأذكار')}"><span class="arr">‹</span></button>
+    <aside class="adk-panel" id="adkPanel" aria-label="${L('Adhkar', 'الأذكار')}" ${adkOpen ? '' : 'inert'}>
+      <div class="adk-head"><div class="seg" role="group"><button data-act="adkkind" data-id="before" class="${k === 'before' ? 'on' : ''}" aria-pressed="${k === 'before'}">${L('Before', 'قبل')}</button><button data-act="adkkind" data-id="after" class="${k === 'after' ? 'on' : ''}" aria-pressed="${k === 'after'}">${L('After', 'بعد')}</button></div>
+        <button class="ic" data-act="adkdrawer" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+      <div class="adk-body">${adhkarHTML(k)}</div></aside>`;
 }
 
 /* ===================== ACTIONS, MODALS, TIMER, ICS, BACKUP ===================== */
@@ -1499,6 +1732,7 @@ function editModal(id) {
     <label>${L('Position in subject', 'الترتيب في المادة')}<input name="pos" type="number" min="1" value="${S.tasks.filter(x => x.subjectId === t.subjectId && x.order <= t.order).length}"></label>
     <label class="full">${L('Sub-deadline', 'موعد فرعي')}<select name="dl">${dlOptions(t.subjectId, t.deadlineId)}</select></label>
     <div class="full"><label>${L('Never on the same day as', 'مش في نفس اليوم مع')}</label><div class="row" id="apartBox" style="margin-top:4px"></div><div class="row" id="apartSel" style="margin-top:6px;flex-wrap:nowrap"></div></div>
+    <div class="full"><button type="button" data-act="qbank" data-id="${id}">❓ ${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')} (${qsOf(t).length})</button></div>
     <button type="button" class="danger" data-act="deltask" data-id="${id}">${L('Delete task', 'حذف المهمة')}</button><button class="primary">${L('Save', 'حفظ')}</button></form>`);
   editId = id; editApart = new Set(t.apart || []); drawApart();
 }
@@ -1637,7 +1871,7 @@ function setMode(mode) {
 }
 function playPause() {
   try { audio = audio || new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch (e) { }
-  if (T.running) closeRun(Date.now()); else { T.since = Date.now(); T.running = true; }
+  if (T.running) closeRun(Date.now()); else { T.since = Date.now(); T.running = true; T.begun = true; }
   saveTimer(); drawTimer();
 }
 function resetTimer() {                                     // restart the current block; time already spent stays counted
@@ -1707,24 +1941,31 @@ function timerHTML(kind) {
   const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId), over = T.phase === 'over', pop = kind === 'pop', side = dockSide();
   const title = esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''));
   const playBtn = `<button class="primary" data-act="tplay" ${over ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : (T.acc > 0 ? '▶ ' + L('Resume', 'كمّل') : '▶ ' + L('Start', 'ابدأ'))}</button>`;
-  const arrowCollapse = pop ? (UIP.popCompact ? '⌄' : '⌃') : (side === 'r' ? '›' : '‹');
-  if (pop && UIP.popCompact) return `<div class="panel card cmp" style="border-color:${color(s)}"><div class="clock">00:00</div>${playBtn}<button class="ic" data-act="tpane" aria-label="${L('Expand', 'كبّر')}" title="${L('Expand', 'كبّر')}"><span class="arr">${arrowCollapse}</span></button></div>`;
-  const head = `<div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow dragh" style="overflow-wrap:anywhere">${title}</span>
-      <button class="ic" data-act="tpane" aria-expanded="${pop ? !UIP.popCompact : T.pane !== 'notch'}" aria-label="${pop ? L('Shrink to a mini bar', 'صغّر لشريط صغير') : L('Tuck the timer into the edge', 'اطوي التايمر على الحافة')}" title="${L('Collapse', 'طي')}"><span class="arr">${arrowCollapse}</span></button></div>`;
+  const resetBtn = `<button data-act="treset" title="${L('Restart this block (time so far stays counted)', 'ابدأ البلوك من الأول (الوقت اللي فات بيفضل محسوب)')}">↺ ${L('Reset', 'ريسيت')}</button>`;
+  if (pop) {                                                // the pop-out window: just the clock and four clear controls
+    const arrow = UIP.popCompact ? '⌄' : '⌃', notch = `<button class="ic" data-act="tpane" aria-expanded="${!UIP.popCompact}" aria-label="${UIP.popCompact ? L('Expand', 'كبّر') : L('Notch: shrink to a mini bar', 'Notch: صغّر لشريط صغير')}" title="${UIP.popCompact ? L('Expand', 'كبّر') : L('Notch', 'Notch')}"><span class="arr">${arrow}</span></button>`;
+    if (UIP.popCompact) return `<div class="panel card cmp" style="border-color:${color(s)}"><div class="clock">00:00</div>${playBtn}${notch}</div>`;
+    return `<div class="panel card minipop" style="border-color:${color(s)}" role="group" aria-label="${L('Focus timer', 'تايمر التركيز')}">
+      <div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${title}">${title}</span>${notch}</div>
+      <div class="clock">00:00</div><div class="muted center status"></div>
+      <div class="row center" style="margin-top:6px;flex-wrap:nowrap">${playBtn}${resetBtn}<button class="ic" data-act="tlog" title="${L('Stop & log', 'سجّل')}" aria-label="${L('Stop and log', 'وقّف وسجّل')}">✓</button></div></div>`;
+  }
+  const arrowCollapse = side === 'r' ? '›' : '‹';
   return `<div class="panel card" style="border-color:${color(s)}" role="group" aria-label="${L('Focus timer', 'تايمر التركيز')}">
-    ${pop ? '' : `<button class="grip" aria-label="${L('Move timer: drag, or use the arrow keys', 'حرّك التايمر: اسحبه أو استخدم الأسهم')}" title="${L('Drag to move', 'اسحب للتحريك')}"></button>`}${head}
-    <div class="clock" ${pop ? '' : 'id="clock"'}>00:00</div>
-    <div class="muted center status" ${pop ? '' : 'id="status"'}></div>
-    <div class="row center" style="margin-top:8px">${playBtn}
-      <button data-act="treset" title="${L('Restart this block (time so far stays counted)', 'ابدأ البلوك من الأول (الوقت اللي فات بيفضل محسوب)')}">↺ ${L('Reset', 'ريسيت')}</button><button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
+    <button class="grip" aria-label="${L('Move timer: drag, or use the arrow keys', 'حرّك التايمر: اسحبه أو استخدم الأسهم')}" title="${L('Drag to move', 'اسحب للتحريك')}"></button>
+    <div class="row between" style="flex-wrap:nowrap;gap:6px"><span class="sub grow dragh" style="overflow-wrap:anywhere">${title}</span>
+      <button class="ic" data-act="tpane" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Tuck the timer into the edge', 'اطوي التايمر على الحافة')}" title="${L('Collapse', 'طي')}"><span class="arr">${arrowCollapse}</span></button></div>
+    <div class="clock" id="clock">00:00</div>
+    <div class="muted center status" id="status"></div>
+    <div class="row center" style="margin-top:8px">${playBtn}${resetBtn}<button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
     <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : ''}
-      ${pop ? `<button data-act="tback">↩ ${L('Back to the app', 'ارجع للتطبيق')}</button>` : `<button data-act="tpop" title="${L('Open the timer in its own small window', 'افتح التايمر في نافذة صغيرة لوحده')}">⧉ ${L('Pop-out', 'نافذة منفصلة')}</button>${'documentPictureInPicture' in window ? `<button data-act="tpip" title="${L('A small window that stays on top of other windows (Chrome / Edge)', 'نافذة صغيرة بتفضل فوق باقي النوافذ (Chrome / Edge)')}">📌 ${L('Keep on top', 'ثبّت فوق')}</button>` : ''}`}
+      <button data-act="tpop" title="${L('Open the timer in its own small window', 'افتح التايمر في نافذة صغيرة لوحده')}">⧉ ${L('Pop-out', 'نافذة منفصلة')}</button>
       <button data-act="topts" aria-expanded="${!!T.opts}">⚙ ${L('Options', 'خيارات')}</button></div>
     ${T.opts ? `<div class="row center" style="margin-top:8px">${[['p25', '25/5'], ['p50', '50/10'], ['custom', L('Custom', 'مخصص')], ['watch', L('Stopwatch', 'إيقاف')]].map(([k, v]) => `<button data-act="tmode" data-id="${k}" class="${T.mode === k ? 'primary' : ''}">${v}</button>`).join('')}</div>
       ${T.mode === 'custom' ? `<label style="margin-top:8px">${L('Minutes', 'دقايق')}<input type="number" min="1" max="240" value="${T.custom}" data-change="tcustom"></label>` : ''}
       <div class="row between" style="margin-top:8px"><button class="danger" data-act="tdiscard">${L('Discard session', 'تجاهل الجلسة')}</button></div>
-      <p class="muted" style="margin-top:8px">${pop ? L('This window shows the same timer as the Study Hub. Keep the Study Hub open (it can be minimized).', 'النافذة دي بتعرض نفس تايمر الـ Study Hub. سيب الـ Study Hub مفتوح (ممكن يكون minimized).') : L('The dock stays inside this tab or app window. For a separate window, use Pop-out.', 'التايمر ده جوه التاب أو نافذة التطبيق. لو عايز نافذة لوحدها استخدم Pop-out.')}</p>` : ''}</div>
-    ${pop ? '' : `<button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">${side === 'r' ? '‹' : '›'}</span></button>`}`;
+      <p class="muted" style="margin-top:8px">${L('The dock stays inside this tab or app window. Pop-out opens a separate small browser window; other programs can still cover it, because browsers cannot keep a window above other apps.', 'التايمر ده جوه التاب أو نافذة التطبيق. Pop-out بيفتح نافذة متصفح صغيرة لوحدها، وبرامج تانية ممكن تغطيها لأن المتصفح مبيقدرش يثبّت نافذة فوق باقي البرامج.')}</p>` : ''}</div>
+    <button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">${side === 'r' ? '‹' : '›'}</span></button>`;
 }
 
 function paintAll() {
@@ -1788,9 +2029,11 @@ function popShell() {
   setInterval(step, 500); step();
   window.addEventListener('pagehide', function () { var h = host(); if (h) h.__hub.gone(window); });
 }
-const POPCSS = `html,body{margin:0;min-height:100%}body.popbody{padding:10px;overflow:auto}
-#dock.pop{position:static;width:auto;pointer-events:auto}#dock.pop .panel{margin:0;transform:none!important;opacity:1!important;visibility:visible!important}
-#dock.pop .panel.cmp{display:flex;align-items:center;gap:8px;padding:8px 10px}#dock.pop .panel.cmp .clock{font-size:30px;margin:0;flex:1;text-align:start}#dock.pop .panel.cmp button{padding:6px 10px}`;
+const POPSZ = compact => compact ? [240, 84] : [240, 170];          // inner size of the pop-out window
+const POPCSS = `html,body{margin:0;min-height:100%}body.popbody{padding:4px;overflow:auto}
+#dock.pop{position:static;width:auto;pointer-events:auto}#dock.pop .panel{margin:0;padding:10px;transform:none!important;opacity:1!important;visibility:visible!important}
+#dock.pop .clock{font-size:38px;margin:2px 0 0}#dock.pop .status{font-size:11.5px}#dock.pop button{padding:6px 9px;font-size:13px}#dock.pop .ic{padding:4px 8px}#dock.pop button.link{background:none;border-color:transparent;color:var(--ink2);padding:2px 8px}
+#dock.pop .panel.minipop{padding:8px 10px}#dock.pop .minipop .clock{font-size:34px;margin:0;line-height:1.15}#dock.pop .minipop .status{font-size:11.5px}#dock.pop .minipop button{padding:6px 9px;font-size:13px}#dock.pop .panel.cmp{display:flex;align-items:center;gap:6px;padding:8px}#dock.pop .panel.cmp .clock{font-size:28px;margin:0;flex:1;text-align:start}`;
 
 function attachPop(w, pip) {
   POP = w; popPip = pip; popRestore = T && T.pane || 'open'; w.__hubWin = window;
@@ -1804,22 +2047,17 @@ function attachPop(w, pip) {
   if (T && T.pane === 'open') { T.pane = 'notch'; saveTimer(); }       // the app's own dock tucks away while the window is out
   drawTimer();
 }
-function popOut(pip) {
+function popOut() {
   if (!T) return;
   if (popOpen()) { try { POP.focus(); } catch (e) { } return; }
-  if (pip) {
-    documentPictureInPicture.requestWindow({ width: 340, height: 360 }).then(w => attachPop(w, true))
-      .catch(() => toast(L('Could not open the always-on-top window. Try Pop-out instead.', 'معرفتش أفتح النافذة اللي فوق. جرّب Pop-out.')));
-    return;
-  }
-  const iw = UIP.popCompact ? 250 : 340, ih = UIP.popCompact ? 92 : 470;
+  const [iw, ih] = POPSZ(UIP.popCompact);
   const w = window.open('', 'ssc_timer_pop', `popup=yes,width=${iw},height=${ih},left=${Math.max(0, screen.availWidth - iw - 30)},top=60`);
   if (!w) return toast(L('The browser blocked the pop-up. Allow pop-ups for this site, then try again.', 'المتصفح منع النافذة. اسمح بالـ pop-ups للموقع ده وجرّب تاني.'));
   attachPop(w, false);
 }
 function popResize() {
   if (!popOpen() || popPip) return;
-  const iw = UIP.popCompact ? 250 : 340, ih = UIP.popCompact ? 92 : 470;
+  const [iw, ih] = POPSZ(UIP.popCompact);
   try { POP.resizeTo(iw + POP.outerWidth - POP.innerWidth, ih + POP.outerHeight - POP.innerHeight); } catch (e) { }
 }
 function popAct(act, id) {
@@ -1827,6 +2065,7 @@ function popAct(act, id) {
   try {
     if (act === 'tpane') { UIP.popCompact = !UIP.popCompact; saveUIP(); drawPop(); paintAll(); popResize(); }
     else if (act === 'tback') { try { POP.close(); } catch (e) { } try { window.focus(); } catch (e) { } }
+    else if (act === 'adkdone' || act === 'adkskip') closeAdhkar();
     else if (['tplay', 'treset', 'tlog', 'tdone', 'topts', 'tmode', 'tdiscard'].includes(act)) onAction({ dataset: { act, id }, closest: () => null, disabled: false });
   } finally { popAction = false; }
 }
@@ -1952,7 +2191,7 @@ function applyImport(data, mode) {
   toast(L(`Merged: ${stats.added} new, ${stats.completed} completed, ${stats.logs} time logs`, `اتدمج: ${stats.added} جديد، ${stats.completed} خلصانة، ${stats.logs} سجل وقت`), true);
 }
 function mutateReplace(data) {
-  undoStack.push({ snap: JSON.stringify(S), label: 'import' });
+  undoStack.push({ snap: JSON.stringify(S, snapRep), label: 'import' });
   data.settings.lang = S.settings.lang; S = data; save(); render();
 }
 
@@ -1963,7 +2202,7 @@ function onAction(el) {
   switch (act) {
     case 'nav': UI.view = el.dataset.view; UI.subject = null; UI.evePreview = false; render(); break;
     case 'open': UI.view = 'folder'; UI.subject = id; UI.tab = 'open'; UI.evePreview = false; render(); break;
-    case 'lang': S.settings.lang = S.settings.lang === 'ar' ? 'en' : 'ar'; save(); UI.lastKey = ''; render(); break;
+    case 'lang': S.settings.lang = S.settings.lang === 'ar' ? 'en' : 'ar'; save(); UI.lastKey = ''; render(); drawAdkDrawer(); break;
     case 'done': leave(() => completeBlock(b)); break;
     case 'skip': leave(() => postpone(b)); break;
     case 'timer': openTimer(b.taskId, b.subjectId); break;
@@ -1995,11 +2234,10 @@ function onAction(el) {
       const fresh = blankState();
       if (!S.sample) { fresh.subjects = S.subjects; fresh.settings = S.settings; fresh.deleted = { ...S.deleted }; for (const c of ['tasks', 'logs', 'deadlines', 'events']) S[c].forEach(x => fresh.deleted[x.id] = 1); }
       mutateReplace(fresh); UI.view = 'settings'; render(); toast(L('Cleared. Set your exam dates, then add tasks.', 'اتمسحت. حدد مواعيد الامتحانات وبعدين ضيف المهام.'), true); } break;
-    case 'tplay': playPause(); break;
+    case 'tplay': if (!T.running && !T.begun && !T.segs.length && T.acc === 0 && T.phase === 'focus') askBefore(playPause); else playPause(); break;
     case 'tmode': setMode(id); break;
     case 'tpane': if (dragMoved) { dragMoved = false; break; } togglePane(); break;
-    case 'tpop': popOut(false); break;
-    case 'tpip': popOut(true); break;
+    case 'tpop': popOut(); break;
     case 'treset': resetTimer(); break;
     case 'topts': T.opts = !T.opts; saveTimer(); drawTimer(); break;
     case 'swap': swapModal(b); break;
@@ -2014,11 +2252,21 @@ function onAction(el) {
     case 'wnow': UI.wr.off = 0; render(); break;
     case 'wkind': UI.wr.kind = id; UI.wr.off = 0; render(); break;
     case 'wgo': { const [y, m] = id.split('-').map(Number), [ty, tm] = today().split('-').map(Number); UI.wr = { ...UI.wr, mode: 'month', off: (y * 12 + m) - (ty * 12 + tm) }; render(); break; }
+    case 'qbank': qbankModal(id); break;
+    case 'qfilter': Q.filter = id; drawQ(); break;
+    case 'qedit': { const q = qsOf(taskById(Q.taskId)).find(x => x.id === id); if (q) { Q.editing = id; Q.img = q.img || ''; drawQForm(); const ta = $('#qform textarea'); if (ta) ta.focus(); } break; }
+    case 'qcancel': Q.editing = ''; Q.img = ''; drawQForm(); break;
+    case 'qdel': qDelete(id); break;
+    case 'qimgclear': Q.img = ''; { const p = $('#qprev'); if (p) p.innerHTML = ''; } break;
+    case 'qzoom': el.classList.toggle('zoom'); break;
+    case 'adkdrawer': adkOpen = !adkOpen; drawAdkDrawer(); { const x = $(adkOpen ? '#adkPanel [data-act=adkkind].on' : '#adkDrawer .adk-tab'); if (x) x.focus({ preventScroll: true }); } break;
+    case 'adkkind': UIP.adkKind = id; saveUIP(); drawAdkDrawer(); break;
+    case 'adkdone': case 'adkskip': closeAdhkar(); break;
     case 'notes': UIP.notesOpen = !UIP.notesOpen; saveUIP(); render(); { const b = $('.npill'); if (b) b.focus({ preventScroll: true }); } break;
     case 'nhide': UIP.dismissed[id] = 1; saveUIP(); render(); break;
     case 'nrestore': UIP.dismissed = {}; saveUIP(); render(); break;
-    case 'tlog': finishTimer(false); break;
-    case 'tdone': finishTimer(true); break;
+    case 'tlog': askAfter(() => finishTimer(false)); break;
+    case 'tdone': askAfter(() => finishTimer(true)); break;
     case 'tdiscard': if (focusSeconds() < 60 || (popAction && popOpen() ? POP : window).confirm(L('Discard this session? Its time will not be logged.', 'تتجاهل الجلسة دي؟ وقتها مش هيتسجل.'))) { T = null; saveTimer(); drawTimer(); } break;
   }
 }
@@ -2028,6 +2276,9 @@ function onChange(el) {
   switch (el.dataset.change) {
     case 'crunch': mutate(st => { st.settings.crunch = el.checked; touch(st.settings); }); break;
     case 'check': toggleTask(id, el.checked); break;
+    case 'qsolve': qUpdate(id, q => { q.solved = el.checked; }); break;
+    case 'qfile': qPickFile(el); break;
+    case 'adhkar': UIP.adhkar = el.checked; saveUIP(); break;
     case 'wstart': UIP.weekStart = +v; saveUIP(); UI.wr.off = 0; render(); break;
     case 'spread': mutate(st => { st.settings.spread = el.checked; touch(st.settings); }); break;
     case 'note': if (taskById(id).note !== v.trim()) mutate(st => { const t = st.tasks.find(x => x.id === id); t.note = v.trim(); t.noteClearedAt = t.note ? undefined : Date.now(); touch(t); }, 'note', true); break;
@@ -2079,6 +2330,7 @@ function onSubmit(form) {
       });
       break;
     }
+    case 'q': qSave(form); break;
     case 'event': {
       if (!f.date && f.day === '') return toast(L('Pick a weekday or a date', 'اختار يوم أو تاريخ'));
       mutate(st => st.events.push(touch({ id: uid('ev'), name: f.name.trim(), date: f.date || undefined, days: f.date ? [] : [+f.day] }))); break;
@@ -2090,6 +2342,7 @@ function onSubmit(form) {
 function init() {
   S = loadState(); save();
   initDockDrag();
+  drawAdkDrawer();
   addEventListener('resize', () => { if (T) placeDock($('#dock')); });
   document.addEventListener('click', e => { const el = e.target.closest('[data-act]'); if (el && !el.disabled) onAction(el); else if (e.target.id === 'modal') closeModal(); });
   document.addEventListener('change', e => { if (e.target.dataset.change) onChange(e.target); });
