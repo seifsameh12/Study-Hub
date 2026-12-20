@@ -1925,7 +1925,7 @@ function openTimer(taskId, subjectId) {
     if (T.taskId === taskId && T.subjectId === subjectId) { T.pane = 'open'; saveTimer(); return drawTimer(); }
     finishTimer(false);                                     // keep the minutes of the previous task
   }
-  T = { taskId, subjectId, mode: 'p25', len: 1500, phase: 'focus', acc: 0, running: false, since: 0, pane: 'open', opts: false, custom: 45, segs: [] };
+  T = { taskId, subjectId, mode: 'watch', len: 0, phase: 'focus', acc: 0, running: false, since: 0, pane: 'open', opts: false, custom: 45, segs: [] };
   saveTimer(); drawTimer();
 }
 function setMode(mode) {
@@ -2037,7 +2037,7 @@ function paintAll() {
   if (!T) return;
   if (T.running && T.len && elapsed() >= T.len) return phaseEnd();
   const txt = fmtClock(T.len ? Math.max(0, T.len - elapsed()) : elapsed());
-  const status = `${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} · ${L('elapsed', 'عدّى')} ${fmtClock(elapsed())} · ${Math.floor(focusSeconds() / 60)} ${L('min to log', 'دقيقة هتتسجل')}`;
+  const status = `${T.phase === 'break' ? L('Break', 'بريك') : T.len ? L('Focus', 'تركيز') : L('Stopwatch', 'ساعة إيقاف')} ${T.len || T.phase === 'break' ? ` · ${L('elapsed', 'عدّى')} ${fmtClock(elapsed())}` : ''} · ${Math.floor(focusSeconds() / 60)} ${L('min to log', 'دقيقة هتتسجل')}`;
   const state = T.phase === 'over' ? 'over' : T.phase === 'break' ? 'break' : T.running ? 'run' : 'pause';
   const roots = [$('#dock')]; if (popOpen()) { try { roots.push(POP.document.getElementById('dock')); } catch (e) { } }
   roots.forEach(r => {
