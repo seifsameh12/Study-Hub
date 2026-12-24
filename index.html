@@ -260,6 +260,9 @@ textarea{resize:vertical}
 .logedit{margin-top:12px;border-top:1px solid var(--line);padding-top:8px}
 .logedit summary{cursor:pointer;color:var(--cyan);font-size:13.5px}
 .lrow{border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-top:8px;background:var(--surface)}
+/* Mini Tasks */
+.task.mini.today{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(6,182,212,.25) inset}
+#miniCard .task .acts{flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -628,7 +631,8 @@ const Engine = (() => {
     const gone = out.deleted = Object.assign({}, incoming.deleted || {}, local.deleted || {});
     const stats = { added: 0, updated: 0, logs: 0, completed: 0 };
     const stamp = x => x.updatedAt || 0;
-    for (const coll of ['subjects', 'deadlines', 'events', 'tasks']) {
+    out.mini = out.mini || [];                                      // Mini Tasks: their own optional list
+    for (const coll of ['subjects', 'deadlines', 'events', 'tasks', 'mini']) {
       const map = new Map(out[coll].map(x => [x.id, x]));
       for (const inc of incoming[coll] || []) {
         const cur = map.get(inc.id);
@@ -702,7 +706,7 @@ function blankState() {
   return { version: 1, algo: 3, sample: false, startDate: d, settings: defaultSettings(),
     subjects: [mk('electric', 'Electric', 'كهرباء', '#8b5cf6', 21), mk('ode', 'ODE', 'معادلات تفاضلية', '#0891b2', 25),
       mk('econ', 'Economics', 'اقتصاد', '#c2741a', 29), mk('english', 'English', 'إنجليزي', '#db2777', 32)],
-    events: [], deadlines: [], tasks: [], logs: [], lost: {}, extra: {}, pins: [], deleted: {} };
+    events: [], deadlines: [], tasks: [], logs: [], lost: {}, extra: {}, pins: [], deleted: {}, mini: [] };
 }
 
 function sampleState() {
@@ -779,10 +783,11 @@ function sanitize(raw) {
     events: (raw.events || []).map(e => ({ ...e, id: id(e.id), name: String(e.name || '').slice(0, 100), date: date(e.date) || undefined, days: (e.days || []).map(Number) })),
     deadlines: (raw.deadlines || []).map(d => ({ ...d, id: id(d.id), subjectId: id(d.subjectId), title: bi(d.title), date: date(d.date), kind: CATS.includes(d.kind) ? d.kind : 'Project' })).filter(d => d.date),
     tasks: raw.tasks.map(t => ({ ...t, id: id(t.id), subjectId: id(t.subjectId), title: bi(t.title), cat: CATS.includes(t.cat) ? t.cat : 'Lecture', tier: +t.tier === 2 ? 2 : 1, hours: num(t.hours, 1, 0.1, 100), order: num(t.order, 0, -1e15, 1e15), note: String(t.note || '').slice(0, 300), deadlineId: id(t.deadlineId), notBefore: date(t.notBefore) || undefined, done: !!t.done, qs: cleanQs(t.qs), apart: (Array.isArray(t.apart) ? t.apart : []).map(id).filter(Boolean).slice(0, 30), postponedCount: num(t.postponedCount, 0, 0, 999) })),
-    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined, ed: +l.ed > 0 ? +l.ed : undefined, adj: Number.isFinite(+l.adj) && Math.round(+l.adj) ? Math.round(+l.adj) : undefined })).filter(l => l.date),
+    logs: (raw.logs || []).map(l => ({ ...l, id: id(l.id), taskId: l.taskId ? id(l.taskId) : null, subjectId: id(l.subjectId), date: date(l.date), minutes: num(l.minutes, 0, 0, 1440), label: l.label ? bi(l.label) : undefined, ed: +l.ed > 0 ? +l.ed : undefined, adj: Number.isFinite(+l.adj) && Math.round(+l.adj) ? Math.round(+l.adj) : undefined, mid: l.mid ? id(l.mid) : undefined })).filter(l => l.date),
     lost: map(raw.lost), extra: map(raw.extra),
     pins: (raw.pins || []).filter(p => date(p.date)).map(p => ({ taskId: id(p.taskId), date: p.date, hours: num(p.hours, 1, 0.1, 16), move: !!p.move })),
-    deleted: Object.fromEntries(Object.keys(raw.deleted || {}).map(k => [id(k), 1]))
+    deleted: Object.fromEntries(Object.keys(raw.deleted || {}).map(k => [id(k), 1])),
+    mini: cleanMini(raw.mini, { id, date, num, bi })
   };
 }
 
@@ -818,7 +823,8 @@ function undo() {
   old.deleted = old.deleted || {};
   for (const t of old.tasks) { const c = cur.tasks.find(x => x.id === t.id); if (c) { if (c.qs) t.qs = c.qs; else delete t.qs; } }   // questions have their own edit flow: undo never drops them
   // tombstone anything the undone step created, and restamp what it changed, so Smart Merge agrees
-  for (const coll of ['logs', 'tasks', 'subjects', 'deadlines', 'events']) {
+  old.mini = old.mini || []; cur.mini = cur.mini || [];
+  for (const coll of ['logs', 'tasks', 'subjects', 'deadlines', 'events', 'mini']) {
     const before = new Map(old[coll].map(x => [x.id, x]));
     for (const x of cur[coll]) if (!before.has(x.id)) old.deleted[x.id] = 1;
     if (coll === 'logs') continue;
@@ -1039,6 +1045,7 @@ function banners() {
   if (PLAN.forcedSplit) notes.push(['split', L('Time is tight, so some lectures had to be split to fit before their dates.', 'الوقت ضيق، فبعض المحاضرات اتقسمت علشان تلحق قبل ميعادها.')]);
   if (PLAN.stacked) notes.push(['stacked', L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')]);
   if (PLAN.relaxed) notes.push(['tier', L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')]);
+  miniNotes(notes);
   return out + notesPill(notes);
 }
 
@@ -1106,7 +1113,7 @@ function doneToday() {
   const total = list.reduce((a, l) => a + l.minutes / 60, 0);
   return `<details><summary>${L('Logged today', 'اتسجل النهارده')}: ${hrs(total)}</summary>${list.map(l => {
     const t = l.taskId && taskById(l.taskId), s = subjectById(l.subjectId);
-    return `<div class="muted">✓ ${esc(t ? name(t.title) : L('Revision', 'مراجعة'))} · ${esc(s ? name(s.name) : '')} · ${Math.round(l.minutes)} ${L('min', 'دقيقة')}${l.source === 'timer' ? ' ⏱' : ''}</div>`;
+    return `<div class="muted">✓ ${esc(t ? name(t.title) : l.label ? name(l.label) : L('Revision', 'مراجعة'))} · ${esc(s ? name(s.name) : '')} · ${Math.round(l.minutes)} ${L('min', 'دقيقة')}${l.source === 'timer' ? ' ⏱' : ''}</div>`;
   }).join('')}</details>`;
 }
 
@@ -1126,6 +1133,7 @@ function dashboard() {
           <button data-act="undo" ${undoStack.length ? '' : 'disabled'}>↶ ${L('Undo', 'تراجع')}</button></div>
         ${doneToday()}
       </section>
+      ${miniCard()}
       ${eve.length ? eveExtras(eve) : ''}
     </div>
     <div class="stack" style="gap:16px">
@@ -1191,14 +1199,14 @@ function folderView() {
 
 /* ---------- full plan ---------- */
 function planView() {
-  const withWork = PLAN.days.filter(d => d.blocks.length || S.subjects.some(s => s.examDate === d.date));
+  const withWork = PLAN.days.filter(d => d.blocks.length || S.subjects.some(s => s.examDate === d.date) || miniDay(d.date));
   const show = UI.planAll ? withWork : withWork.slice(0, 14);
   return `<section class="card"><div class="row between"><h2>${L('Full schedule', 'الجدول الكامل')}</h2><span class="row"><button data-act="undo" ${undoStack.length ? '' : 'disabled'}>↶ ${L('Undo', 'تراجع')}</button><button class="primary" data-act="ics">📅 ${L('Export to Calendar (.ics)', 'تصدير للتقويم (.ics)')}</button></span></div>
     ${show.map(d => `<div class="day"><div class="row between" style="margin-bottom:8px"><b>${d.date === today() ? L('Today', 'النهارده') + ' · ' : ''}${fmtDate(d.date)}</b><span class="row">
       ${S.subjects.filter(s => s.examDate === d.date).map(s => `<span class="chip red">🎓 ${esc(name(s.name))} ${L('exam', 'امتحان')}</span>`).join('')}
       ${d.eve.length ? `<span class="chip amber">🌙 ${L('Exam Eve', 'ليلة الامتحان')}</span>` : ''}${d.busy ? `<span class="chip">${L('Busy', 'مزحوم')}${d.reasons.filter(r => r.name).map(r => ': ' + esc(r.name)).join('')}</span>` : ''}
       ${d.stretched ? `<span class="chip amber">⚠ ${L('Overload', 'ضغط زيادة')}</span>` : ''}<span class="muted">${hrs(d.blocks.reduce((a, b) => a + b.hours, 0))} / ${hrs(d.cap)}</span></span></div>
-      <div class="stack">${rows(d.blocks)}</div></div>`).join('')}
+      <div class="stack">${rows(d.blocks)}${miniPlanRows(d.date)}</div></div>`).join('')}
     ${withWork.length > 14 ? `<button data-act="planall">${UI.planAll ? L('Show less', 'اعرض أقل') : L(`Show all ${withWork.length} days`, `اعرض كل الأيام (${withWork.length})`)}</button>` : ''}</section>`;
 }
 
@@ -1242,6 +1250,7 @@ function settingsView() {
       <button data-act="export">⬇ ${L('Export backup (JSON)', 'تصدير نسخة (JSON)')}</button>
       <button data-act="import" data-id="merge">⇄ ${L('Import with Smart Merge', 'استيراد ودمج ذكي')}</button>
       <button class="danger" data-act="import" data-id="replace">${L('Import and replace everything', 'استيراد واستبدال الكل')}</button>
+      <label class="switch"><input type="checkbox" data-change="minisync" ${miniSyncOn() ? 'checked' : ''}>${L('Include Mini Tasks in export and merge', 'ضمّ المهام الصغيرة في التصدير والدمج')}</label>
       <button data-act="ics">📅 ${L('Export to Calendar (.ics)', 'تصدير للتقويم (.ics)')}</button>
       <button data-act="baseline">${L('Restart pace tracking from today', 'ابدأ حساب السرعة من النهارده')}</button>
       <button data-act="sample">${L('Reload sample data', 'رجّع البيانات التجريبية')}</button>
@@ -1574,6 +1583,193 @@ function drawAdkDrawer() {
       <div class="adk-body">${adhkarHTML(k)}</div></aside>`;
 }
 
+/* ===================== MINI TASKS =====================
+   One-off jobs (Assignment 8, a quiz form, a lab sheet) kept in their own field S.mini.
+   They never touch lectures, tasks, the burndown, revision queues or completion percentages.
+   Time logged on them is an ordinary log (taskId null + mid) so the daily log, focus graph and Wrapped count it. */
+const miniById = id => (S.mini || []).find(m => m.id === id);
+const miniLogged = id => S.logs.reduce((a, l) => a + (l.mid === id ? l.minutes : 0), 0);
+const miniLeft = m => Math.max(0, Math.round(m.minutes - miniLogged(m.id)));
+const miniPending = () => (S.mini || []).filter(m => subjectById(m.subjectId));
+
+/* coerce an imported / stored list; h = the small helpers sanitize() already has */
+function cleanMini(v, h) {
+  if (!Array.isArray(v)) return [];
+  const seen = new Set(), out = [];
+  for (const m of v.slice(0, 500)) {
+    if (!m || typeof m !== 'object') continue;
+    const o = { id: h.id(m.id), subjectId: h.id(m.subjectId), title: h.bi(m.title), date: h.date(m.date),
+      minutes: Math.round(h.num(m.minutes, 30, 1, 1440)), remind: Math.round(h.num(m.remind, 2, 0, 30)), at: +m.at > 0 ? +m.at : 0, updatedAt: +m.updatedAt > 0 ? +m.updatedAt : 0 };
+    if (!o.id || !o.date || !(o.title.en || o.title.ar) || seen.has(o.id)) continue;
+    seen.add(o.id); out.push(o);
+  }
+  return out;
+}
+
+/* ---------- ASAP placement: earliest day on or before the deadline that has genuinely free time ----------
+   Runs after the curriculum plan and only reads it, so it can never move a lecture. */
+let MP = null;
+function miniPlan() {
+  if (MP && MP.k === PLAN && MP.m === S.mini && MP.n === S.logs.length) return MP.v;
+  const v = miniPlanRaw();
+  MP = { k: PLAN, m: S.mini, n: S.logs.length, v };
+  return v;
+}
+function miniPlanRaw() {
+  const d0 = today(), res = {}, free = {}, byDate = Object.fromEntries(PLAN.days.map(d => [d.date, d]));
+  const live = date => S.subjects.some(s => s.examDate && s.examDate > date);
+  const room = date => {
+    if (!(date in free)) {
+      const pd = byDate[date];
+      if (pd && live(date)) free[date] = Math.floor(pd.left * 60);
+      else { const c = Engine.capFor(S, date, 0).cap + ((S.extra && S.extra[date]) || 0) - (date === d0 ? (PLAN.idx.byDate[d0] || 0) : 0); free[date] = Math.max(0, Math.floor(c * 60)); }
+    }
+    return free[date];
+  };
+  const avoid = date => !!(byDate[date] && byDate[date].eve.length) || S.subjects.some(s => s.examDate === date);   // exam eve and exam day stay clear
+  const list = miniPending().sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : (a.at || 0) - (b.at || 0));
+  for (const m of list) {
+    const need = miniLeft(m), r = res[m.id] = { need, slots: [], tight: false, overdue: m.date < d0 };
+    if (!need) continue;
+    const last = m.date < d0 ? d0 : m.date, span = Math.min(Engine.diffDays(d0, last), 400), days = [];
+    for (let i = 0; i <= span; i++) days.push(Engine.addDays(d0, i));
+    const take = (date, min) => { const x = r.slots.find(s => s.date === date); if (x) x.min += min; else r.slots.push({ date, min }); free[date] = room(date) - min; };
+    const whole = days.find(d => !avoid(d) && room(d) >= need) || days.find(d => room(d) >= need);
+    if (whole) { take(whole, need); continue; }
+    let left = need;                                          // no single day is big enough: fill the earliest free days
+    for (const pass of [d => !avoid(d), d => avoid(d)]) {
+      for (const d of days.filter(pass)) {
+        if (left <= 0) break;
+        const f = room(d); if (f < Math.min(15, left)) continue;
+        const n = Math.min(f, left); take(d, n); left -= n;
+      }
+    }
+    if (left > 0) { take(last, left); r.tight = true; }       // genuinely no room: it lands on the deadline and says so
+    r.slots.sort((a, b) => a.date < b.date ? -1 : 1);
+  }
+  return res;
+}
+const miniDaySlots = date => {
+  const p = miniPlan(), out = [];
+  for (const m of miniPending()) { const r = p[m.id]; if (r) for (const s of r.slots) if (s.date === date) out.push({ m, min: s.min, tight: r.tight }); }
+  return out;
+};
+
+/* ---------- reminders ---------- */
+const miniDue = m => Engine.diffDays(today(), m.date);
+const miniReminding = m => miniDue(m) <= m.remind;
+function miniDueText(m) {
+  const d = miniDue(m);
+  return d < 0 ? L(`overdue by ${-d}d`, `متأخرة ${-d} يوم`) : d === 0 ? L('due today', 'تسليمها النهارده') : d === 1 ? L('due tomorrow', 'تسليمها بكره') : L(`due in ${d} days`, `باقي ${d} يوم`);
+}
+function miniNotes(notes) {
+  for (const m of miniPending().sort((a, b) => a.date < b.date ? -1 : 1)) {
+    if (!miniReminding(m)) continue;
+    notes.push(['mini_' + m.id, `⏰ ${L('Mini task', 'مهمة صغيرة')}: <b>${esc(name(m.title))}</b> (${esc(name(subjectById(m.subjectId).name))}) · ${miniDueText(m)} · ${fmtDate(m.date)}`]);
+  }
+}
+
+/* ---------- views ---------- */
+function miniRow(m, plan, full) {
+  const s = subjectById(m.subjectId), r = plan[m.id] || { slots: [], need: 0 }, d = miniDue(m), left = miniLeft(m);
+  const first = r.slots[0], when = first ? (first.date === today() ? L('Today', 'النهارده') : fmtDate(first.date)) : '';
+  const badge = miniReminding(m) ? `<span class="chip ${d <= 1 ? 'red' : 'amber'}">⏰ ${miniDueText(m)}</span>` : '';
+  return `<div class="task mini ${first && first.date === today() ? 'today' : ''}" style="--c:${color(s)}" data-mini="${esc(m.id)}">
+    <div class="info"><div class="title">${esc(name(m.title))}</div>
+      <div class="row" style="gap:6px;margin-top:3px">
+        <span class="chip cyan">${L('Mini', 'صغيرة')}</span><span class="sub">${esc(name(s.name))}</span>
+        <span class="chip"><b>${left ? fmtMin(left) : '✓'}</b>${left && left < m.minutes ? ` / ${fmtMin(m.minutes)}` : ''}</span>
+        ${badge}<span class="chip ${d < 0 ? 'red' : ''}">🎯 ${fmtDate(m.date)}</span>
+        ${when ? `<span class="chip ${first.date === today() ? 'cyan' : ''}">${L('Do', 'اعملها')}: ${when}${r.slots.length > 1 ? ` +${r.slots.length - 1}` : ''}</span>` : ''}
+        ${r.tight ? `<span class="chip amber">⚠ ${L('No free time, tight', 'مفيش وقت فاضي، ضيقة')}</span>` : ''}
+        ${!left ? `<span class="chip">${L('Estimate used up, tick it off', 'الوقت المقدّر خلص، علّم عليها')}</span>` : ''}</div></div>
+    ${full ? `<div class="acts">
+      <button class="ic go" data-act="mtimer" data-id="${esc(m.id)}" title="${L('Focus timer', 'تايمر التركيز')}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>
+      <button class="ic ok" data-act="mdone" data-id="${esc(m.id)}" title="${L('Mark done (removes it)', 'خلصت (بتتشال)')}" aria-label="${L('Complete', 'خلصت')}">✓</button>
+      <button class="ic" data-act="mlogs" data-id="${esc(m.id)}" title="${L('Logged time', 'الوقت المسجل')}" aria-label="${L('Logged time', 'الوقت المسجل')}">⏱</button>
+      <button class="ic" data-act="medit" data-id="${esc(m.id)}" title="${L('Edit', 'تعديل')}" aria-label="${L('Edit', 'تعديل')}">✎</button></div>`
+      : `<div class="acts"><button class="ic go" data-act="mtimer" data-id="${esc(m.id)}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button></div>`}</div>`;
+}
+function miniCard() {
+  const plan = miniPlan(), list = miniPending().sort((a, b) => {
+    const fa = (plan[a.id] || { slots: [] }).slots[0], fb = (plan[b.id] || { slots: [] }).slots[0];
+    const ka = (fa ? fa.date : '9') + a.date, kb = (fb ? fb.date : '9') + b.date; return ka < kb ? -1 : ka > kb ? 1 : 0;
+  });
+  return `<section class="card" id="miniCard"><div class="row between"><h2>${L('Mini Tasks', 'مهام صغيرة')}</h2><button class="primary" data-act="madd">+ ${L('Mini task', 'مهمة صغيرة')}</button></div>
+    <div class="stack">${list.length ? list.map(m => miniRow(m, plan, true)).join('') : `<div class="empty">${L('No mini tasks. Add one-off jobs like “Assignment 8” here, separate from your lectures.', 'مفيش مهام صغيرة. ضيف الحاجات المنفردة زي «Assignment 8» هنا، منفصلة عن المحاضرات.')}</div>`}</div>
+    <p class="muted" style="margin-top:8px">${L('Placed on the earliest day with free time before the deadline. Never counted in subject progress; time you log with the timer still counts in your daily study log and Wrapped.', 'بتتحط في أول يوم فاضي قبل الـ deadline. مش بتتحسب في تقدم المادة، لكن الوقت اللي بتسجله بالتايمر بيتحسب في سجل المذاكرة اليومي والملخص.')}</p></section>`;
+}
+const miniDay = date => miniDaySlots(date).length > 0;
+function miniPlanRows(date) {
+  return miniDaySlots(date).map(x => `<div class="task mini" style="--c:${color(subjectById(x.m.subjectId))}"><div class="info"><div class="title">${esc(name(x.m.title))}</div>
+    <div class="row" style="gap:6px;margin-top:3px"><span class="chip cyan">${L('Mini', 'صغيرة')}</span><span class="sub">${esc(name(subjectById(x.m.subjectId).name))}</span><span class="chip"><b>${fmtMin(x.min)}</b></span>
+    <span class="chip ${miniDue(x.m) <= 1 ? 'red' : ''}">🎯 ${fmtDate(x.m.date)}</span>${x.tight ? `<span class="chip amber">⚠ ${L('tight', 'ضيقة')}</span>` : ''}</div></div>
+    <div class="acts"><button class="ic go" data-act="mtimer" data-id="${esc(x.m.id)}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button></div></div>`).join('');
+}
+
+/* ---------- add / edit ---------- */
+function miniModal(id) {
+  const m = id ? miniById(id) : null; if (id && !m) return;
+  const sel = m ? m.subjectId : (UI.view === 'folder' && subjectById(UI.subject) ? UI.subject : (S.subjects[0] || {}).id);
+  if (!S.subjects.length) return toast(L('Add a subject first (Settings).', 'ضيف مادة الأول (من الإعدادات).'));
+  openModal(`<div class="row between"><h2 style="margin:0">${m ? L('Edit mini task', 'تعديل المهمة الصغيرة') : L('New mini task', 'مهمة صغيرة جديدة')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <form data-form="mini" data-id="${esc(id || '')}" class="form" style="margin-top:10px">
+    <label class="full">${L('Title', 'العنوان')}<input name="title" dir="auto" required maxlength="120" value="${esc(m ? name(m.title) : '')}" placeholder="${L('Assignment 8', 'Assignment 8')}"></label>
+    <label>${L('Subject', 'المادة')}<select name="sub">${S.subjects.map(x => opt(x.id, name(x.name), sel)).join('')}</select></label>
+    <label>${L('Deadline', 'الـ deadline')}<input type="date" name="date" required value="${m ? m.date : Engine.addDays(today(), 3)}" ${m ? '' : `min="${today()}"`}></label>
+    <label>${L('Estimated minutes', 'الدقايق المتوقعة')}<input type="number" name="minutes" required min="1" max="1440" step="1" inputmode="numeric" value="${m ? m.minutes : 45}"></label>
+    <label>${L('Remind me (days before)', 'فكّرني (قبلها بكام يوم)')}<input type="number" name="remind" min="0" max="30" step="1" inputmode="numeric" value="${m ? m.remind : 2}"></label>
+    <p class="muted full">${L('Separate from lectures: it never changes subject progress or the curriculum plan.', 'منفصلة عن المحاضرات: مبتغيّرش تقدم المادة ولا خطة المنهج.')}</p>
+    ${m ? `<button type="button" class="danger" data-act="mdel" data-id="${esc(id)}">${L('Delete', 'حذف')}</button>` : '<span></span>'}<button class="primary">${L('Save', 'حفظ')}</button></form>`);
+}
+function miniSave(f, id) {
+  const title = String(f.title || '').trim(), minutes = Math.round(+f.minutes), remind = Math.max(0, Math.min(30, Math.round(+f.remind || 0)));
+  if (!title || !subjectById(f.sub) || !/^\d{4}-\d\d-\d\d$/.test(f.date || '') || !(minutes >= 1 && minutes <= 1440)) return toast(L('Fill the title, subject, deadline and minutes (1 to 1440).', 'اكتب العنوان والمادة والـ deadline والدقايق (١ لـ١٤٤٠).'));
+  closeModal();
+  mutate(st => {
+    st.mini = st.mini || [];
+    if (id) { const m = st.mini.find(x => x.id === id); if (!m) return; m.title = setName(m.title, title); m.subjectId = f.sub; m.date = f.date; m.minutes = minutes; m.remind = remind; touch(m); }
+    else st.mini.push(touch({ id: uid('mini'), subjectId: f.sub, title: setName({}, title), date: f.date, minutes, remind, at: Date.now() }));
+  }, 'mini');
+  toast(id ? L('Mini task updated', 'اتعدلت') : L('Mini task added', 'اتضافت'), true);
+}
+/* finished or deleted: gone for good (a tombstone stops Smart Merge from bringing it back); its logged minutes stay in the study log */
+function completeMini(st, id) { st.mini = (st.mini || []).filter(m => m.id !== id); st.deleted[id] = 1; }
+function miniComplete(id) {
+  const m = miniById(id); if (!m) return;
+  mutate(st => completeMini(st, id), 'minidone');
+  confetti(false); toast(L('Mini task done and removed. Nice!', 'خلصت واتشالت. عاش!'), true);
+}
+function miniDelete(id) {
+  if (!confirm(L('Delete this mini task? Time already logged stays in your study log.', 'تحذف المهمة الصغيرة؟ الوقت المسجل بيفضل في سجل المذاكرة.'))) return;
+  closeModal(); mutate(st => completeMini(st, id), 'minidel'); toast(L('Mini task deleted', 'اتحذفت'), true);
+}
+function miniTimer(id) { const m = miniById(id); if (m && subjectById(m.subjectId)) openTimer(null, m.subjectId, m.id); }
+
+/* ---------- logged time of one mini task (same edit tools as lecture logs) ---------- */
+function miniTimeModal(id) {
+  const m = miniById(id); if (!m) return;
+  LOGCTX = { kind: 'mini', id };
+  const logs = S.logs.filter(l => l.mid === id && l.minutes > 0).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : (b.at || 0) - (a.at || 0)));
+  const total = logs.reduce((a, l) => a + l.minutes, 0);
+  openModal(`<div class="row between"><h2 style="margin:0">⏱ ${L('Logged time', 'الوقت المسجل')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <div class="muted" style="margin:4px 0 10px">${esc(name(m.title))} · <b class="num">${fmtMin(total)}</b> ${L('in total', 'إجمالي')}</div>
+    ${logs.map(l => logRow(l, true)).join('')}
+    <div class="banner" style="margin-top:10px">${L('Add minutes you studied as one manual entry:', 'ضيف الدقايق اللي ذاكرتها كإدخال يدوي:')}
+      <div class="row" style="margin-top:8px;gap:8px"><input type="date" id="nm_date" value="${today()}" min="2020-01-01" max="${today()}" style="width:auto"><input type="number" id="nm_min" value="30" min="1" max="720" step="1" style="width:84px"><button class="primary" data-act="lognewm" data-id="${esc(id)}">${L('Add', 'ضيف')}</button></div></div>`);
+}
+function addManualMiniLog(id) {
+  const m = miniById(id), d = $('#nm_date') && $('#nm_date').value, n = Math.round(Number($('#nm_min') && $('#nm_min').value));
+  if (!m || !/^\d{4}-\d\d-\d\d$/.test(d || '') || d > today() || d < '2020-01-01' || !(n >= 1 && n <= 720)) return toast(L('Enter a date (not in the future) and 1 to 720 minutes.', 'اكتب تاريخ (مش في المستقبل) و١ لـ٧٢٠ دقيقة.'));
+  mutate(st => addLog(st, { date: d, taskId: null, subjectId: m.subjectId, minutes: n, source: 'manual', rev: false, label: { en: m.title.en, ar: m.title.ar }, mid: id, ed: Date.now() }), 'lognew');
+  logEditDone(L(`Added ${fmtMin(n)} to ${fmtDate(d)}`, `اتضافت ${fmtMin(n)} في ${fmtDate(d)}`));
+}
+
+/* ---------- backups: Mini Tasks can be left out of an export or a merge (a device-only choice) ---------- */
+const miniSyncOn = () => UIP.miniSync !== false;
+function exportData() { if (miniSyncOn()) return S; const { mini, ...rest } = S; return rest; }
+function miniImportGate(data, mode) { if (!miniSyncOn()) data.mini = mode === 'replace' ? (S.mini || []).map(m => ({ ...m })) : undefined; }
+
 /* ===================== ACTIONS, MODALS, TIMER, ICS, BACKUP ===================== */
 let toastTimer;
 function toast(msg, withUndo) {
@@ -1839,7 +2035,7 @@ function logRow(l, showDate) {
 }
 function redrawLogCtx() {
   if (!LOGCTX) return;
-  if (LOGCTX.kind === 'day') dayModal(LOGCTX.date, true); else taskTimeModal(LOGCTX.id);
+  if (LOGCTX.kind === 'day') dayModal(LOGCTX.date, true); else if (LOGCTX.kind === 'mini') miniTimeModal(LOGCTX.id); else taskTimeModal(LOGCTX.id);
 }
 function taskTimeModal(taskId) {
   const t = taskById(taskId); if (!t) return;
@@ -1920,12 +2116,12 @@ function timerByDay() {
   for (const d in live) m[d] = (m[d] || 0) + live[d] / 60;
   return m;
 }
-function openTimer(taskId, subjectId) {
+function openTimer(taskId, subjectId, miniId) {
   if (T && focusSeconds() >= 60) {
-    if (T.taskId === taskId && T.subjectId === subjectId) { T.pane = 'open'; saveTimer(); return drawTimer(); }
+    if (T.taskId === taskId && T.subjectId === subjectId && (T.mini || null) === (miniId || null)) { T.pane = 'open'; saveTimer(); return drawTimer(); }
     finishTimer(false);                                     // keep the minutes of the previous task
   }
-  T = { taskId, subjectId, mode: 'watch', len: 0, phase: 'focus', acc: 0, running: false, since: 0, pane: 'open', opts: false, custom: 45, segs: [] };
+  T = { taskId, subjectId, mini: miniId || undefined, mode: 'watch', len: 0, phase: 'focus', acc: 0, running: false, since: 0, pane: 'open', opts: false, custom: 45, segs: [] };
   saveTimer(); drawTimer();
 }
 function setMode(mode) {
@@ -1976,13 +2172,14 @@ function finishTimer(completeTask) {
   if (!T) return;
   closeRun(Date.now());
   const per = {}; T.segs.forEach(s => splitByDay(s.s, s.e, per));
-  const minutes = Math.round(Object.values(per).reduce((a, b) => a + b, 0) / 60), split = allocMinutes(per, minutes), { taskId, subjectId } = T;
+  const minutes = Math.round(Object.values(per).reduce((a, b) => a + b, 0) / 60), split = allocMinutes(per, minutes), { taskId, subjectId, mini } = T;
   T = null; saveTimer(); drawTimer();
-  const t = taskId && taskById(taskId), wasDone = subjectDone(subjectId);
+  const t = taskId && taskById(taskId), mi = mini && miniById(mini), wasDone = subjectDone(subjectId);
   if (minutes < 1 && !completeTask) return toast(L('Under a minute, nothing logged.', 'أقل من دقيقة، متسجلش حاجة.'));
   mutate(st => {
-    for (const [date, m] of Object.entries(split)) if (m >= 1) addLog(st, { date, taskId: t ? taskId : null, subjectId, minutes: m, source: 'timer', rev: !taskId, label: t ? { en: t.title.en, ar: t.title.ar } : undefined });
+    for (const [date, m] of Object.entries(split)) if (m >= 1) addLog(st, { date, taskId: t ? taskId : null, subjectId, minutes: m, source: 'timer', rev: !taskId && !mi, label: t ? { en: t.title.en, ar: t.title.ar } : mi ? { en: mi.title.en, ar: mi.title.ar } : undefined, ...(mi ? { mid: mi.id } : {}) });
     if (completeTask && t) markDone(st, st.tasks.find(x => x.id === taskId));
+    if (completeTask && mi) completeMini(st, mi.id);
   }, 'timer');
   if (completeTask) celebrate(subjectId, wasDone);
   toast(L(`Logged ${minutes} min`, `اتسجل ${minutes} دقيقة`), true);
@@ -2003,8 +2200,8 @@ function placeDock(dock) {
 }
 
 function timerHTML(kind) {
-  const t = T.taskId && taskById(T.taskId), s = subjectById(T.subjectId), over = T.phase === 'over', pop = kind === 'pop', side = dockSide();
-  const title = esc(t ? name(t.title) : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''));
+  const t = T.taskId && taskById(T.taskId), mi = T.mini && miniById(T.mini), s = subjectById(T.subjectId), over = T.phase === 'over', pop = kind === 'pop', side = dockSide();
+  const title = esc(t ? name(t.title) : mi ? name(mi.title) + ' · ' + (s ? name(s.name) : '') : L('Revision', 'مراجعة') + ' · ' + (s ? name(s.name) : ''));
   const playBtn = `<button class="primary" data-act="tplay" ${over ? 'disabled' : ''}>${T.running ? '❚❚ ' + L('Pause', 'وقف') : (T.acc > 0 ? '▶ ' + L('Resume', 'كمّل') : '▶ ' + L('Start', 'ابدأ'))}</button>`;
   const resetBtn = `<button data-act="treset" title="${L('Restart this block (time so far stays counted)', 'ابدأ البلوك من الأول (الوقت اللي فات بيفضل محسوب)')}">↺ ${L('Reset', 'ريسيت')}</button>`;
   if (pop) {                                                // the pop-out window: just the clock and four clear controls
@@ -2023,7 +2220,7 @@ function timerHTML(kind) {
     <div class="clock" id="clock">00:00</div>
     <div class="muted center status" id="status"></div>
     <div class="row center" style="margin-top:8px">${playBtn}${resetBtn}<button data-act="tlog">${L('Stop & log', 'سجّل')}</button></div>
-    <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : ''}
+    <div class="row center" style="margin-top:8px">${t && !t.done ? `<button data-act="tdone">✓ ${L('Log & finish task', 'سجّل وخلّص المهمة')}</button>` : mi ? `<button data-act="tdone">✓ ${L('Log & finish mini task', 'سجّل وخلّص المهمة الصغيرة')}</button>` : ''}
       <button data-act="tpop" title="${L('Open the timer in its own small window', 'افتح التايمر في نافذة صغيرة لوحده')}">⧉ ${L('Pop-out', 'نافذة منفصلة')}</button>
       <button data-act="topts" aria-expanded="${!!T.opts}">⚙ ${L('Options', 'خيارات')}</button></div>
     ${T.opts ? `<div class="row center" style="margin-top:8px">${[['p25', '25/5'], ['p50', '50/10'], ['custom', L('Custom', 'مخصص')], ['watch', L('Stopwatch', 'إيقاف')]].map(([k, v]) => `<button data-act="tmode" data-id="${k}" class="${T.mode === k ? 'primary' : ''}">${v}</button>`).join('')}</div>
@@ -2245,6 +2442,7 @@ function importFile(mode) {
   input.click();
 }
 function applyImport(data, mode) {
+  miniImportGate(data, mode);
   if (mode === 'replace') {
     if (!confirm(L('Replace everything on this device with the file?', 'تستبدل كل اللي على الجهاز ده بالملف؟'))) return;
     mutateReplace(data); return toast(L('Backup restored.', 'رجعت النسخة.'), true);
@@ -2286,17 +2484,18 @@ function onAction(el) {
     case 'addsub': mutate(st => { const colors = ['#8b5cf6', '#0891b2', '#c2741a', '#db2777']; st.subjects.push(touch({ id: uid('sub'), name: { en: 'New subject', ar: 'مادة جديدة' }, color: colors[st.subjects.length % 4], examDate: Engine.addDays(today(), 30), examTime: '09:00' })); }); break;
     case 'delsub': if (confirm(L('Delete this subject and all its tasks?', 'تحذف المادة وكل مهامها؟'))) { mutate(st => {
       st.deleted[id] = 1; st.tasks.filter(t => t.subjectId === id).forEach(t => st.deleted[t.id] = 1); st.deadlines.filter(d => d.subjectId === id).forEach(d => st.deleted[d.id] = 1);
-      st.subjects = st.subjects.filter(s => s.id !== id); st.tasks = st.tasks.filter(t => t.subjectId !== id); st.deadlines = st.deadlines.filter(d => d.subjectId !== id); }); toast(L('Subject deleted', 'اتحذفت'), true); } break;
+      st.subjects = st.subjects.filter(s => s.id !== id); st.tasks = st.tasks.filter(t => t.subjectId !== id); st.deadlines = st.deadlines.filter(d => d.subjectId !== id);
+      (st.mini || []).filter(m => m.subjectId === id).forEach(m => st.deleted[m.id] = 1); st.mini = (st.mini || []).filter(m => m.subjectId !== id); }); toast(L('Subject deleted', 'اتحذفت'), true); } break;
     case 'delev': mutate(st => { st.deleted[id] = 1; st.events = st.events.filter(e => e.id !== id); }); toast(L('Event removed', 'اتشال'), true); break;
     case 'deldl': mutate(st => { st.deleted[id] = 1; st.deadlines = st.deadlines.filter(d => d.id !== id); st.tasks.filter(t => t.deadlineId === id).forEach(t => { t.deadlineId = ''; touch(t); }); }); toast(L('Deadline removed', 'اتشال'), true); break;
-    case 'export': download(`study-backup-${today()}.json`, JSON.stringify(S, null, 1), 'application/json'); break;
+    case 'export': download(`study-backup-${today()}.json`, JSON.stringify(exportData(), null, 1), 'application/json'); break;
     case 'import': importFile(id); break;
     case 'ics': download('study-schedule.ics', buildICS(S, PLAN), 'text/calendar;charset=utf-8'); toast(L('Calendar file downloaded', 'ملف التقويم نزل')); break;
     case 'baseline': setBaseline(true); render(); toast(L('Pace tracking restarted', 'حساب السرعة بدأ من جديد')); break;
     case 'sample': if (confirm(L('Replace your data with sample data?', 'تستبدل بياناتك ببيانات تجريبية؟'))) { mutateReplace(sampleState()); toast(L('Sample data loaded', 'البيانات التجريبية رجعت'), true); } break;
     case 'clear': if (confirm(L('Clear all tasks, logs, deadlines and events? Subjects stay.', 'تمسح كل المهام والسجلات والمواعيد؟ المواد هتفضل.'))) {
       T = null; saveTimer();
-      const fresh = blankState();
+      const fresh = blankState(); fresh.mini = S.sample ? [] : (S.mini || []).map(m => ({ ...m }));
       if (!S.sample) { fresh.subjects = S.subjects; fresh.settings = S.settings; fresh.deleted = { ...S.deleted }; for (const c of ['tasks', 'logs', 'deadlines', 'events']) S[c].forEach(x => fresh.deleted[x.id] = 1); }
       mutateReplace(fresh); UI.view = 'settings'; render(); toast(L('Cleared. Set your exam dates, then add tasks.', 'اتمسحت. حدد مواعيد الامتحانات وبعدين ضيف المهام.'), true); } break;
     case 'tplay': if (!T.running && !T.begun && !T.segs.length && T.acc === 0 && T.phase === 'focus') askBefore(playPause); else playPause(); break;
@@ -2311,6 +2510,13 @@ function onAction(el) {
     case 'range': UI.range = +id; render(); break;
     case 'day': dayModal(id); break;
     case 'tlogs': taskTimeModal(id); break;
+    case 'madd': miniModal(''); break;
+    case 'medit': miniModal(id); break;
+    case 'mdel': miniDelete(id); break;
+    case 'mdone': leave(() => miniComplete(id)); break;
+    case 'mtimer': miniTimer(id); break;
+    case 'mlogs': miniTimeModal(id); break;
+    case 'lognewm': addManualMiniLog(id); break;
     case 'logdate': moveLogDate(id); break;
     case 'logadd': addLogMinutes(id); break;
     case 'lognew': addManualLog(id); break;
@@ -2348,6 +2554,7 @@ function onChange(el) {
     case 'qsolve': qUpdate(id, q => { q.solved = el.checked; }); break;
     case 'qfile': qPickFile(el); break;
     case 'adhkar': UIP.adhkar = el.checked; saveUIP(); break;
+    case 'minisync': UIP.miniSync = el.checked; saveUIP(); break;
     case 'wstart': UIP.weekStart = +v; saveUIP(); UI.wr.off = 0; render(); break;
     case 'spread': mutate(st => { st.settings.spread = el.checked; touch(st.settings); }); break;
     case 'note': if (taskById(id).note !== v.trim()) mutate(st => { const t = st.tasks.find(x => x.id === id); t.note = v.trim(); t.noteClearedAt = t.note ? undefined : Date.now(); touch(t); }, 'note', true); break;
@@ -2400,6 +2607,7 @@ function onSubmit(form) {
       break;
     }
     case 'q': qSave(form); break;
+    case 'mini': miniSave(f, form.dataset.id); break;
     case 'event': {
       if (!f.date && f.day === '') return toast(L('Pick a weekday or a date', 'اختار يوم أو تاريخ'));
       mutate(st => st.events.push(touch({ id: uid('ev'), name: f.name.trim(), date: f.date || undefined, days: f.date ? [] : [+f.day] }))); break;
