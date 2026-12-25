@@ -1695,7 +1695,7 @@ function miniCard() {
     const fa = (plan[a.id] || { slots: [] }).slots[0], fb = (plan[b.id] || { slots: [] }).slots[0];
     const ka = (fa ? fa.date : '9') + a.date, kb = (fb ? fb.date : '9') + b.date; return ka < kb ? -1 : ka > kb ? 1 : 0;
   });
-  return `<section class="card" id="miniCard"><div class="row between"><h2>${L('Mini Tasks', 'مهام صغيرة')}</h2><button class="primary" data-act="madd">+ ${L('Mini task', 'مهمة صغيرة')}</button></div>
+  return `<section class="card" id="miniCard"><div class="row between" style="margin-bottom:14px"><h2 style="margin:0">${L('Mini Tasks', 'مهام صغيرة')}</h2><button class="primary" data-act="madd">+ ${L('Mini task', 'مهمة صغيرة')}</button></div>
     <div class="stack">${list.length ? list.map(m => miniRow(m, plan, true)).join('') : `<div class="empty">${L('No mini tasks. Add one-off jobs like “Assignment 8” here, separate from your lectures.', 'مفيش مهام صغيرة. ضيف الحاجات المنفردة زي «Assignment 8» هنا، منفصلة عن المحاضرات.')}</div>`}</div>
     <p class="muted" style="margin-top:8px">${L('Placed on the earliest day with free time before the deadline. Never counted in subject progress; time you log with the timer still counts in your daily study log and Wrapped.', 'بتتحط في أول يوم فاضي قبل الـ deadline. مش بتتحسب في تقدم المادة، لكن الوقت اللي بتسجله بالتايمر بيتحسب في سجل المذاكرة اليومي والملخص.')}</p></section>`;
 }
