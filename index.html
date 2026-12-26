@@ -465,6 +465,8 @@ const Engine = (() => {
             if (rel && (day.blocks.some(b => b.taskId && rel.has(b.taskId)) || (i === 0 && todayIds.some(x => rel.has(x))))) continue;
           }
           const id = it.t.subjectId, used = perSubject[id] || 0;
+          /* Overload mode may reorder SUBJECTS to save work, but inside one subject Tier 2 still waits for its open Tier 1 */
+          if (relaxed && it.t.tier === 2 && Object.values(chains).some(c => { const x = c.find(y => y.rem > EPS); return x && x.t.subjectId === id && x.t.tier === 1 && day.date <= x.hard && !(x.t.notBefore > day.date); })) continue;
           if (split) {
             // Tier 2 waits while Tier 1 is still open, even if the next Tier 1 item does not fit today
             if (!relaxed && it.t.tier === 2 && Object.values(chains).some(c => { const x = c.find(y => y.rem > EPS); return x && x.t.tier === 1 && day.date <= x.hard && !(x.t.notBefore > day.date) && (!day.eve.length || day.eve.includes(x.t.subjectId)); })) continue;
