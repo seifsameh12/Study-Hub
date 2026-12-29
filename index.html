@@ -263,6 +263,11 @@ textarea{resize:vertical}
 /* Mini Tasks */
 .task.mini.today{border-color:var(--cyan);box-shadow:0 0 0 1px rgba(6,182,212,.25) inset}
 #miniCard .task .acts{flex-wrap:wrap}
+/* Streak + Rest Shield badge */
+.sbadge{cursor:pointer;font-weight:600;background:transparent}
+.sbadge.ready{border-color:var(--emerald);color:#6ee7b7}
+.sbadge.spent{border-color:var(--line);color:var(--ink2)}
+.sbadge.warn{border-color:var(--amber);color:#fbbf24;background:rgba(245,158,11,.12)}
 </style>
 </head>
 <body>
@@ -1048,6 +1053,7 @@ function banners() {
   if (PLAN.stacked) notes.push(['stacked', L('Time is tight, so the schedule is deadline-first for now instead of mixing subjects.', 'الوقت ضيق، فالجدول دلوقتي ماشي بالأقرب ميعاد بدل ما يبدّل بين المواد.')]);
   if (PLAN.relaxed) notes.push(['tier', L('Some Tier 2 work for an early exam is scheduled before later-exam Tier 1 work, because strict tier order would have dropped it.', 'بعض مراجعة أولوية ٢ لامتحان قريب اتقدمت على أولوية ١ لامتحان بعيد، علشان مكانتش هتلحق.')]);
   miniNotes(notes);
+  shieldNotes(notes);
   return out + notesPill(notes);
 }
 
@@ -1079,7 +1085,7 @@ function hero() {
       <div class="meter"><i style="--w:${used}%;--c:${bad ? 'var(--red)' : used > 85 ? 'var(--amber)' : 'var(--emerald)'}"></i></div>
       <div class="muted">${L('Work left', 'المتبقي')} ${hrs(work)} · ${L('usable time', 'الوقت المتاح')} ${hrs(capacity)} · ${L(`caps assume ${S.settings.sleep}h sleep, exam-eve days excluded from spare`, `الحدود على أساس ${S.settings.sleep} ساعات نوم، وأيام ليلة الامتحان مش محسوبة فائض`)}</div>
     </div>
-    <div class="card stat"><div class="k">${L('Consistency streak', 'الاستمرارية')}</div><div class="v">🔥 ${st} ${L(st === 1 ? 'Day' : 'Days', 'يوم')}</div><div class="muted">${L('Days in a row with logged study', 'أيام متتالية ذاكرت فيها')}</div></div>
+    <div class="card stat"><div class="k">${L('Consistency streak', 'الاستمرارية')}</div><div class="v">🔥 ${st} ${L(st === 1 ? 'Day' : 'Days', 'يوم')}</div><div class="muted">${L('Days in a row with logged study', 'أيام متتالية ذاكرت فيها')}</div><div style="margin-top:6px">${shieldBadge()}</div></div>
     <div class="card stat ${p > 0 ? 'good' : p < 0 ? 'bad' : ''}"><div class="k">${L('Pace', 'السرعة')}</div><div class="v">⚡ ${p === 0 ? L('On pace', 'ماشي مظبوط') : (p > 0 ? '+' : '−') + Math.abs(p)}</div>
       <div class="muted">${p === 0 ? L('Lectures match the plan', 'المحاضرات على الخطة') : L(`${Math.abs(p) === 1 ? 'Lecture' : 'Lectures'} ${p > 0 ? 'Ahead' : 'Behind'}`, p > 0 ? 'محاضرة قدام الخطة' : 'محاضرة ورا الخطة')}</div></div>
   </section>`;
@@ -1771,6 +1777,77 @@ function addManualMiniLog(id) {
 const miniSyncOn = () => UIP.miniSync !== false;
 function exportData() { if (miniSyncOn()) return S; const { mini, ...rest } = S; return rest; }
 function miniImportGate(data, mode) { if (!miniSyncOn()) data.mini = mode === 'replace' ? (S.mini || []).map(m => ({ ...m })) : undefined; }
+
+/* ===================== STREAK + REST SHIELD =====================
+   Nothing is stored: it is recomputed on every draw from the effective dates of your logs (so late-night date edits count)
+   and from the days you ticked tasks done.
+   - Active day: any log with minutes (timer or manual top-up) or a task completed that day. Each one adds 1 to the streak.
+   - Rest Shield: one empty day is forgiven automatically, then the shield is spent for 7 days (it is back on day 8).
+   - Reset to 0: two empty days in a row, or an empty day when the shield is spent. A reset starts a fresh cycle with the shield back.
+   - Today only counts once it is over, so an empty today never breaks anything while it is still running. */
+const SHIELD_DAYS = 7;
+function activeDays() {
+  const a = new Set();
+  for (const l of S.logs) if (l.minutes > 0 && l.date) a.add(l.date);
+  for (const t of S.tasks) if (t.done && t.doneAt > 1e11) a.add(Engine.todayStr(new Date(t.doneAt)));
+  return a;
+}
+function shieldCalc(act, today) {
+  const out = { streak: 0, avail: 1, backIn: 0, status: {}, todayState: 'none', rested: 0 };
+  const dates = [...act].filter(d => d <= today).sort();
+  if (!dates.length) return out;
+  let streak = 0, used = [], prevRest = false;
+  for (let d = dates[0]; d < today; d = Engine.addDays(d, 1)) {
+    if (act.has(d)) { streak++; prevRest = false; out.status[d] = 'on'; continue; }
+    if (streak === 0) { out.status[d] = 'off'; prevRest = false; continue; }              // no running streak to protect
+    const free = !used.some(u => Engine.diffDays(u, d) < SHIELD_DAYS);
+    if (free && !prevRest) { used.push(d); prevRest = true; out.status[d] = 'rest'; }     // the shield covers one empty day
+    else { streak = 0; used = []; prevRest = false; out.status[d] = 'miss'; }              // second empty day in a row, or no shield left
+  }
+  const free = !used.some(u => Engine.diffDays(u, today) < SHIELD_DAYS);
+  if (act.has(today)) { streak++; out.status[today] = 'on'; out.todayState = 'on'; }
+  else {
+    out.status[today] = 'open';
+    out.todayState = streak === 0 ? 'none' : prevRest ? 'last' : free ? 'covered' : 'risk';
+  }
+  out.streak = streak;
+  const win = used.filter(u => Engine.diffDays(u, today) < SHIELD_DAYS);
+  out.avail = win.length ? 0 : 1;
+  out.backIn = win.length ? SHIELD_DAYS - Engine.diffDays(win[win.length - 1], today) : 0;
+  out.rested = used.length;
+  return out;
+}
+const shieldNow = () => shieldCalc(activeDays(), today());
+
+function shieldBadge() {
+  const s = shieldNow(), warn = s.todayState === 'last' || s.todayState === 'risk';
+  const tip = s.avail ? L('Rest Shield ready: one empty day is forgiven', 'الدرع جاهز: يوم فاضي واحد بيتسامح') : L(`Rest Shield used, back in ${s.backIn} day${s.backIn === 1 ? '' : 's'}`, `الدرع اتستخدم، بيرجع بعد ${s.backIn} يوم`);
+  return `<button class="chip sbadge ${warn ? 'warn' : s.avail ? 'ready' : 'spent'}" data-act="shield" title="${esc(tip)}" aria-label="${esc(tip)}">🛡️ ${s.avail}/1 · ${L('streak', 'ستريك')} ${s.streak}</button>`;
+}
+function shieldNotes(notes) {
+  const s = shieldNow();
+  if (s.todayState === 'last') notes.push(['shield_' + today(), `🛡️ ${L(`Yesterday was a rest day. Log any study or tick a task today to keep your ${s.streak}-day streak.`, `امبارح كان يوم راحة. سجّل أي مذاكرة أو علّم مهمة النهارده علشان تحافظ على ستريك ${s.streak} يوم.`)}`]);
+  else if (s.todayState === 'risk' && new Date().getHours() >= 18) notes.push(['shield_' + today(), `🛡️ ${L(`No Rest Shield available (back in ${s.backIn}d). An empty day ends your ${s.streak}-day streak.`, `مفيش درع متاح (بيرجع بعد ${s.backIn} يوم). يوم فاضي هيقفل ستريك ${s.streak} يوم.`)}`]);
+}
+function shieldModal() {
+  const s = shieldNow(), d0 = today(), days = [];
+  for (let i = 13; i >= 0; i--) days.push(Engine.addDays(d0, -i));
+  const sym = { on: ['✅', L('Studied', 'ذاكرت')], rest: ['🛡️', L('Rest day (shield)', 'يوم راحة (درع)')], miss: ['✖', L('Missed, streak reset', 'فاتك، الستريك اتصفّر')], off: ['·', L('No streak running', 'مفيش ستريك شغال')], open: ['⏳', L('Today so far', 'النهارده لحد دلوقتي')] };
+  const stateTxt = { on: L('Today is logged. Streak counted.', 'النهارده اتسجل. الستريك اتحسب.'), none: L('Log study or tick a task to start a streak.', 'سجّل مذاكرة أو علّم مهمة علشان تبدأ ستريك.'),
+    covered: L('Nothing yet today. If today stays empty, the Rest Shield covers it.', 'لسه مفيش النهارده. لو فضل فاضي، الدرع هيغطيه.'),
+    last: L('Yesterday used the shield. Today needs some study or a ticked task, or the streak resets.', 'امبارح استخدم الدرع. النهارده لازم مذاكرة أو مهمة متعلّم عليها، وإلا الستريك يتصفّر.'),
+    risk: L('No shield available. An empty today resets the streak.', 'مفيش درع متاح. النهارده الفاضي هيصفّر الستريك.') }[s.todayState];
+  openModal(`<div class="row between"><h2 style="margin:0">🛡️ ${L('Streak + Rest Shield', 'الستريك + درع الراحة')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <div class="row" style="gap:18px;margin:12px 0"><div><div class="muted">${L('Streak', 'الستريك')}</div><div style="font-size:30px;font-weight:750">🔥 ${s.streak}</div></div>
+      <div><div class="muted">${L('Rest Shield (7-day window)', 'درع الراحة (نافذة ٧ أيام)')}</div><div style="font-size:30px;font-weight:750">🛡️ ${s.avail}/1</div>${s.avail ? '' : `<div class="muted">${L(`back in ${s.backIn} day${s.backIn === 1 ? '' : 's'}`, `بيرجع بعد ${s.backIn} يوم`)}</div>`}</div></div>
+    <div class="banner ${s.todayState === 'last' || s.todayState === 'risk' ? 'amber' : ''}">${stateTxt}</div>
+    <div class="row" style="gap:6px;margin:12px 0;flex-wrap:wrap;justify-content:center">${days.map(d => { const k = s.status[d] || 'off', y = sym[k]; return `<div style="text-align:center;min-width:44px" title="${esc(fmtDate(d) + ': ' + y[1])}"><div style="font-size:18px">${y[0]}</div><div class="muted" style="font-size:11px">${fmtDate(d, { day: 'numeric', month: 'short' })}</div></div>`; }).join('')}</div>
+    <ul class="muted" style="padding-inline-start:18px;display:grid;gap:4px">
+      <li>${L('Any day with timer time, manual minutes or a completed task counts +1.', 'أي يوم فيه وقت تايمر أو دقايق يدوي أو مهمة خلصت بيتحسب +١.')}</li>
+      <li>${L('One empty day is forgiven automatically (no need to open the app). The shield is back after 7 days.', 'يوم فاضي واحد بيتسامح تلقائيًا (من غير ما تفتح التطبيق). الدرع بيرجع بعد ٧ أيام.')}</li>
+      <li>${L('Two empty days in a row, or an empty day with no shield, reset the streak to 0 and start a fresh cycle.', 'يومين فاضيين ورا بعض، أو يوم فاضي من غير درع، بيصفّروا الستريك ويبدأ دورة جديدة.')}</li>
+      <li>${L('Computed from your logged dates, so moving a log to another day updates it.', 'بيتحسب من تواريخ الـ logs، فلو نقلت log ليوم تاني بيتحدّث.')}</li></ul>`);
+}
 
 /* ===================== ACTIONS, MODALS, TIMER, ICS, BACKUP ===================== */
 let toastTimer;
@@ -2512,6 +2589,7 @@ function onAction(el) {
     case 'range': UI.range = +id; render(); break;
     case 'day': dayModal(id); break;
     case 'tlogs': taskTimeModal(id); break;
+    case 'shield': shieldModal(); break;
     case 'madd': miniModal(''); break;
     case 'medit': miniModal(id); break;
     case 'mdel': miniDelete(id); break;
