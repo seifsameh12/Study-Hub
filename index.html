@@ -268,6 +268,58 @@ textarea{resize:vertical}
 .sbadge.ready{border-color:var(--emerald);color:#6ee7b7}
 .sbadge.spent{border-color:var(--line);color:var(--ink2)}
 .sbadge.warn{border-color:var(--amber);color:#fbbf24;background:rgba(245,158,11,.12)}
+
+/* ===== Phone polish: only screens up to 520px wide. Desktop and tablet are not touched. ===== */
+@media (max-width:520px) and (min-height:320px){
+  .wrap{padding:0 14px}
+  .view{gap:14px;padding-top:12px}
+  .card{padding:14px}
+  h2{font-size:16px;line-height:1.35}
+
+  /* header: logo + title on one line, tabs as one tidy segmented bar */
+  header .wrap{gap:8px 10px;padding-top:8px;padding-bottom:10px}
+  .logo{width:30px;height:30px;border-radius:10px}
+  header h1{font-size:17px;line-height:1.2}
+  header .muted{font-size:12px}
+  header .hbtns{gap:6px}
+  header .hbtns button{padding:7px 12px;font-size:14px}
+  nav{gap:2px;padding:3px;border-radius:14px;background:rgba(19,24,36,.7);border:1px solid var(--line);overflow-x:auto;scrollbar-width:none;justify-content:space-between}
+  nav::-webkit-scrollbar{display:none}
+  nav button{flex:1 1 auto;white-space:nowrap;padding:8px 6px;font-size:13.5px;border-radius:11px;text-align:center;line-height:1.25}
+  nav button.on{border-color:var(--line)}
+
+  /* cards that start with a title row (Today, Mini Tasks, Settings): room between the chips/buttons and what follows */
+  .card>.row.between{row-gap:8px;margin-bottom:8px}
+  .card>.row.between>h2{margin-bottom:2px}
+  .card>.row.between+.stack,.card>.row.between+*>.stack:first-child{margin-top:4px}
+
+  /* task rows */
+  .stack{gap:10px}
+  .task{padding:12px;gap:10px}
+  .task .info{flex:1 1 100%}
+  .task .info .row{row-gap:6px!important}
+  .task .title{font-size:16px;line-height:1.35}
+  .acts{margin-top:2px;gap:8px}
+  .ic{width:42px;height:42px}
+  .day{padding:12px 0}
+
+  /* forms: no field may poke out of its card (iOS date/time inputs ignore width unless told) */
+  .form{gap:12px}
+  label{font-size:13px}
+  label>input,label>select,label>textarea{margin-top:6px}
+  input[type=date],input[type=time]{-webkit-appearance:none;appearance:none;display:block;width:100%;max-width:100%;min-width:0;height:44px;min-height:44px;line-height:1.2;text-align:start}
+  input[type=color]{height:44px!important;width:100%}
+  input:not([type=checkbox]):not([type=color]),select{min-height:44px}
+  .day.form{grid-template-columns:minmax(0,1fr) minmax(0,1fr)!important;align-items:end!important}
+  .day.form>label:first-child{grid-column:1/-1}
+  .day.form>button{height:44px}
+
+  .seg button{padding:7px 12px}
+  .stat .k{font-size:13px}
+  .folder .name{font-size:16px}
+  .adk-tab{width:20px;height:60px;font-size:16px}
+  .adk-tab:hover,.adk-tab:focus-visible{width:20px}
+}
 </style>
 </head>
 <body>
