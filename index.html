@@ -1256,6 +1256,8 @@ function settingsView() {
       <p class="muted" style="margin-top:8px">${L('Link tasks to a deadline when you add or edit them. Their study blocks end at least one full day before it.', 'اربط المهام بالـ deadline وانت بتضيفها أو بتعدلها. الشغل بيخلص قبله بيوم كامل على الأقل.')}</p></section>
     <section class="card"><h2>${L('Backup and devices', 'النسخ الاحتياطي ونقل البيانات')}</h2><div class="stack">
       <button data-act="export">⬇ ${L('Export backup (JSON)', 'تصدير نسخة (JSON)')}</button>
+      <button data-act="copytxt">📋 ${L('Copy backup as text', 'انسخ النسخة كنص')}</button>
+      <button data-act="pastemodal">📥 ${L('Paste backup text', 'الصق نص النسخة')}</button>
       <button data-act="import" data-id="merge">⇄ ${L('Import with Smart Merge', 'استيراد ودمج ذكي')}</button>
       <button class="danger" data-act="import" data-id="replace">${L('Import and replace everything', 'استيراد واستبدال الكل')}</button>
       <label class="switch"><input type="checkbox" data-change="minisync" ${miniSyncOn() ? 'checked' : ''}>${L('Include Mini Tasks in export and merge', 'ضمّ المهام الصغيرة في التصدير والدمج')}</label>
@@ -1847,6 +1849,86 @@ function shieldModal() {
       <li>${L('One empty day is forgiven automatically (no need to open the app). The shield is back after 7 days.', 'يوم فاضي واحد بيتسامح تلقائيًا (من غير ما تفتح التطبيق). الدرع بيرجع بعد ٧ أيام.')}</li>
       <li>${L('Two empty days in a row, or an empty day with no shield, reset the streak to 0 and start a fresh cycle.', 'يومين فاضيين ورا بعض، أو يوم فاضي من غير درع، بيصفّروا الستريك ويبدأ دورة جديدة.')}</li>
       <li>${L('Computed from your logged dates, so moving a log to another day updates it.', 'بيتحسب من تواريخ الـ logs، فلو نقلت log ليوم تاني بيتحدّث.')}</li></ul>`);
+}
+
+/* ===================== COPY / PASTE BACKUP (no file saving needed) =====================
+   Copy backup as text -> paste it anywhere (WhatsApp to yourself) -> copy that message on the other device -> Paste backup.
+   The text is the same backup as the JSON file, squeezed with gzip when the browser can (prefix SSH1:), so it stays small. */
+const PASTE_TAG = 'SSH1:', WA_LIMIT = 60000;
+const b64enc = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000)); return btoa(s); };
+const b64dec = t => Uint8Array.from(atob(t), c => c.charCodeAt(0));
+async function pipeBytes(u8, stream) { return new Uint8Array(await new Response(new Blob([u8]).stream().pipeThrough(stream)).arrayBuffer()); }
+async function backupText() {
+  const json = JSON.stringify(exportData());
+  try {
+    if (typeof CompressionStream === 'function') {
+      const code = PASTE_TAG + b64enc(await pipeBytes(new TextEncoder().encode(json), new CompressionStream('gzip')));
+      if (code.length < json.length) return code;
+    }
+  } catch (e) { /* fall back to plain JSON */ }
+  return json;
+}
+/* accepts the SSH1: code, raw JSON, or either one wrapped in a chat message (quotes, extra words, line breaks) */
+async function parseBackupText(raw) {
+  let t = String(raw || '').trim();
+  if (!t) throw new Error('empty');
+  const i = t.indexOf(PASTE_TAG);
+  if (i >= 0) {
+    if (typeof DecompressionStream !== 'function') throw new Error('nogzip');
+    const parts = t.slice(i + PASTE_TAG.length).split(/\s+/).map(x => x.replace(/^[^A-Za-z0-9+/=]+|[^A-Za-z0-9+/=]+$/g, '')).filter(Boolean).slice(0, 400);
+    let got = null;                                  // the code may be wrapped over lines or followed by words: the gzip checksum tells us where it ends
+    for (let k = 1; k <= parts.length && !got; k++) {
+      const code = parts.slice(0, k).join('');
+      try { got = await pipeBytes(b64dec(code), new DecompressionStream('gzip')); } catch (e) { /* need more of the text */ }
+    }
+    if (!got) throw new Error('cut');
+    t = new TextDecoder().decode(got);
+  } else { const a = t.indexOf('{'), z = t.lastIndexOf('}'); if (a < 0 || z <= a) throw new Error('bad'); t = t.slice(a, z + 1); }
+  return sanitize(JSON.parse(t));
+}
+async function copyBackupText() {
+  const text = await backupText(), big = text.length > WA_LIMIT, kb = Math.round(text.length / 1000);
+  let copied = false;
+  try { await navigator.clipboard.writeText(text); copied = true; } catch (e) {
+    try { const ta = Object.assign(document.createElement('textarea'), { value: text }); ta.style.cssText = 'position:fixed;opacity:0;top:0'; document.body.appendChild(ta); ta.select(); copied = document.execCommand('copy'); ta.remove(); } catch (e2) { /* manual copy below */ }
+  }
+  if (copied) {
+    toast(big ? L(`Copied (${kb}k characters). That is too long for one WhatsApp message, so use the file export instead.`, `اتنسخ (${kb} ألف حرف). طويل على رسالة واتساب واحدة، فاستخدم تصدير الملف.`)
+      : L(`Backup copied (${kb}k characters). Paste it in WhatsApp to yourself.`, `النسخة اتنسخت (${kb} ألف حرف). الصقها في واتساب لنفسك.`));
+    return;
+  }
+  openModal(`<div class="row between"><h2 style="margin:0">${L('Copy the backup', 'انسخ النسخة')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <p class="muted" style="margin:8px 0">${L('Your browser blocked automatic copying. Press and hold in the box, choose Select All, then Copy.', 'المتصفح منع النسخ التلقائي. اضغط مطوّلًا في الصندوق، اختار Select All ثم Copy.')}</p>
+    <textarea id="pasteBox" rows="8" readonly style="font-family:monospace;font-size:12px">${esc(text)}</textarea>`);
+  setTimeout(() => { const b = $('#pasteBox'); if (b) { b.focus(); b.select(); } }, 80);
+}
+function pasteModal() {
+  openModal(`<div class="row between"><h2 style="margin:0">${L('Paste a backup', 'الصق نسخة احتياطية')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
+    <p class="muted" style="margin:8px 0">${L('Copy the backup message (from WhatsApp, Notes, anywhere), then paste it here. A .json file text works too.', 'انسخ رسالة النسخة (من واتساب أو Notes أو أي مكان) وبعدها الصقها هنا. نص ملف .json شغال كمان.')}</p>
+    <textarea id="pasteBox" rows="6" dir="ltr" placeholder="SSH1:…" autocomplete="off" autocapitalize="off" spellcheck="false" style="font-family:monospace;font-size:12px"></textarea>
+    <div class="row" style="margin-top:8px;gap:8px"><button data-act="pasteread">📋 ${L('Paste from clipboard', 'الصق من الحافظة')}</button><span class="muted" id="pasteInfo"></span></div>
+    <div class="row" style="margin-top:12px;gap:8px"><button class="primary grow" data-act="pastego" data-id="merge">⇄ ${L('Import with Smart Merge', 'استيراد ودمج ذكي')}</button>
+      <button class="danger grow" data-act="pastego" data-id="replace">${L('Replace everything', 'استبدال الكل')}</button></div>`);
+  const box = $('#pasteBox'); box.addEventListener('input', pasteInfo);
+}
+function pasteInfo() { const b = $('#pasteBox'), i = $('#pasteInfo'); if (b && i) i.textContent = b.value ? `${Math.round(b.value.length / 1000 * 10) / 10}k ${L('characters', 'حرف')}` : ''; }
+async function pasteRead() {
+  const box = $('#pasteBox'); if (!box) return;
+  try { const t = await navigator.clipboard.readText(); if (!t) throw new Error('empty'); box.value = t; pasteInfo(); }
+  catch (e) { box.focus(); toast(L('Press and hold in the box, then tap Paste.', 'اضغط مطوّلًا في الصندوق وبعدها Paste.')); }
+}
+async function pasteGo(mode) {
+  const box = $('#pasteBox'); if (!box) return;
+  let data;
+  try { data = await parseBackupText(box.value); }
+  catch (e) {
+    const m = e.message;
+    return toast(m === 'empty' ? L('Paste the backup text first.', 'الصق نص النسخة الأول.')
+      : m === 'cut' ? L('The text looks cut off. Copy the whole message and try again.', 'النص باين إنه ناقص. انسخ الرسالة كاملة وجرّب تاني.')
+      : m === 'nogzip' ? L('This browser cannot open compressed backups. Use the JSON file instead.', 'المتصفح ده مش بيفتح النسخ المضغوطة. استخدم ملف الـ JSON.')
+      : L('That text is not a valid backup.', 'النص ده مش نسخة احتياطية سليمة.'));
+  }
+  closeModal(); applyImport(data, mode);
 }
 
 /* ===================== ACTIONS, MODALS, TIMER, ICS, BACKUP ===================== */
@@ -2590,6 +2672,10 @@ function onAction(el) {
     case 'day': dayModal(id); break;
     case 'tlogs': taskTimeModal(id); break;
     case 'shield': shieldModal(); break;
+    case 'copytxt': copyBackupText(); break;
+    case 'pastemodal': pasteModal(); break;
+    case 'pasteread': pasteRead(); break;
+    case 'pastego': pasteGo(id); break;
     case 'madd': miniModal(''); break;
     case 'medit': miniModal(id); break;
     case 'mdel': miniDelete(id); break;
