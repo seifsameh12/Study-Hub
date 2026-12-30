@@ -320,6 +320,12 @@ textarea{resize:vertical}
   .adk-tab{width:20px;height:60px;font-size:16px}
   .adk-tab:hover,.adk-tab:focus-visible{width:20px}
 }
+
+/* subject content summary + task remove button (subject folder only) */
+.csum{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--mute)}
+.csum div{margin:0}
+.ic.xdel{color:var(--mute)}
+.ic.xdel:hover{color:var(--red,#f87171)}
 </style>
 </head>
 <body>
@@ -1216,6 +1222,12 @@ function milestones(subjects, deadlines) {
 }
 
 /* ---------- subject folder ---------- */
+/* small totals of everything added to the subject, one line per kind (counts all tasks, done or not) */
+function contentSummary(s, st) {
+  const lines = CATS.map(c => [c, st.tasks.filter(t => t.cat === c).length]).filter(x => x[1]);
+  if (!lines.length) return '';
+  return `<div class="csum" aria-label="${L('Subject content', 'محتوى المادة')}">${lines.map(([c, n]) => `<div>${n} ${S.settings.lang === 'ar' ? catName(c) : c + (n > 1 && c !== 'Revision' ? 's' : '')}</div>`).join('')}</div>`;
+}
 function folderView() {
   const s = subjectById(UI.subject);
   if (!s) { UI.view = 'dash'; return dashboard(); }
@@ -1233,6 +1245,8 @@ function folderView() {
       <span class="row"><button data-act="eveprev">🌙 ${L('Preview Exam Eve', 'معاينة ليلة الامتحان')}</button><button class="primary" data-act="bulk" data-id="${s.id}">+ ${L('Add tasks', 'إضافة مهام')}</button></span></div>
     <section class="card" style="border-color:${color(s)}"><div class="row between"><h1><span class="dot" style="--c:${color(s)}"></span> ${esc(name(s.name))}</h1>
       <span class="sub">${L('Final', 'الفاينال')}: ${fmtDate(s.examDate)}${st.complete ? ` · <b style="color:var(--emerald)">${L('COMPLETED ✓', 'خلصت ✓')}</b>` : ''}</span></div>
+      ${contentSummary(s, st)}
+      <div style="margin-top:10px"><button data-act="stimer" data-id="${s.id}" title="${L('Free timer for this subject: no task needed, time counts toward the subject', 'تايمر حر للمادة: من غير تاسك، والوقت بيتحسب للمادة')}">⏱ ${L('Subject timer (no task)', 'تايمر المادة (من غير تاسك)')}</button></div>
       <div class="row" style="margin-top:8px">${counts.map(([c, n]) => `<span class="chip">${S.settings.lang === 'ar' ? `${n} ${catName(c)} متبقي` : `${n} ${c}${n > 1 && c !== 'Revision' ? 's' : ''} left`}</span>`).join('') || `<span class="chip">${L('Nothing left', 'مفيش متبقي')}</span>`}
         ${dls.filter(d => d.date >= today()).map(d => `<span class="chip amber">⏰ ${esc(name(d.title))} · ${fmtDate(d.date)}</span>`).join('')}</div></section>
     ${UI.evePreview ? eveExtras([s.id]) : ''}
@@ -1249,7 +1263,7 @@ function folderView() {
         <div class="info"><div class="title">${t.difficult ? '★ ' : ''}${esc(name(t.title))}</div>
           <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span></div>
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
-        <div class="acts">${t.done ? '' : `<button class="ic go" data-act="ttimer" data-id="${t.id}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>`}
+        <div class="acts"><button class="ic xdel" data-act="deltask" data-id="${t.id}" title="${L('Remove this task', 'شيل التاسك دي')}" aria-label="${L('Remove this task', 'شيل التاسك دي')}">✕</button>${t.done ? '' : `<button class="ic go" data-act="ttimer" data-id="${t.id}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>`}
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
           ${S.logs.some(l => l.taskId === t.id && l.minutes > 0) || t.done ? `<button class="ic" data-act="tlogs" data-id="${t.id}" title="${L('Logged time: edit date or add minutes', 'الوقت المسجل: عدّل التاريخ أو ضيف دقايق')}" aria-label="${L('Logged time', 'الوقت المسجل')}">⏱</button>` : ''}
           <button class="ic qbtn" data-act="qbank" data-id="${t.id}" title="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}" aria-label="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}">❓${qBadge(t)}</button>
@@ -2683,6 +2697,7 @@ function onAction(el) {
     case 'skip': leave(() => postpone(b)); break;
     case 'timer': openTimer(b.taskId, b.subjectId); break;
     case 'ttimer': openTimer(id, taskById(id).subjectId); break;
+    case 'stimer': if (subjectById(id)) openTimer(null, id); break;
     case 'pull': pullNext(); break;
     case 'undo': undo(); break;
     case 'crunch': mutate(st => { st.settings.crunch = true; touch(st.settings); }); break;
