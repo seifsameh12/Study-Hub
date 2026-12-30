@@ -322,10 +322,23 @@ textarea{resize:vertical}
 }
 
 /* subject content summary + task remove button (subject folder only) */
-.csum{margin-top:6px;font-size:12.5px;line-height:1.5;color:var(--mute)}
+.hd{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.hd h1{line-height:28px}
+.hd .csum{padding-top:1px}
+.csum{font-size:11px;line-height:12.5px;color:var(--mute);white-space:nowrap}
 .csum div{margin:0}
 .ic.xdel{color:var(--mute)}
 .ic.xdel:hover{color:var(--red,#f87171)}
+.fin{display:flex;flex-direction:column;align-items:flex-end}
+.fin::after{content:none}
+.ic.stbtn{width:26px;height:26px;min-width:26px;padding:0;font-size:11px;border-radius:8px;margin-top:6px}
+@media (min-width:521px){
+  .card:has(>.row>.fin){position:relative}
+  .card>.row>.fin{position:absolute;right:16px;top:16px;bottom:0;justify-content:flex-start}
+  .fin .sub{line-height:28px}
+  .fin .stbtn{margin-top:auto;margin-bottom:auto;}
+}
+@media (max-width:520px) and (min-height:320px){.ic.stbtn{width:36px;height:36px;min-width:36px}.fin{gap:0}}
 </style>
 </head>
 <body>
@@ -1243,10 +1256,9 @@ function folderView() {
   for (const d of PLAN.days) for (const b of d.blocks) if (b.subjectId === s.id && nextBlocks.length < 4) nextBlocks.push({ ...b });
   return `<div class="row between"><button data-act="nav" data-view="dash">${L('← Back to Daily Stack', '→ رجوع للرئيسية')}</button>
       <span class="row"><button data-act="eveprev">🌙 ${L('Preview Exam Eve', 'معاينة ليلة الامتحان')}</button><button class="primary" data-act="bulk" data-id="${s.id}">+ ${L('Add tasks', 'إضافة مهام')}</button></span></div>
-    <section class="card" style="border-color:${color(s)}"><div class="row between"><h1><span class="dot" style="--c:${color(s)}"></span> ${esc(name(s.name))}</h1>
-      <span class="sub">${L('Final', 'الفاينال')}: ${fmtDate(s.examDate)}${st.complete ? ` · <b style="color:var(--emerald)">${L('COMPLETED ✓', 'خلصت ✓')}</b>` : ''}</span></div>
-      ${contentSummary(s, st)}
-      <div style="margin-top:10px"><button data-act="stimer" data-id="${s.id}" title="${L('Free timer for this subject: no task needed, time counts toward the subject', 'تايمر حر للمادة: من غير تاسك، والوقت بيتحسب للمادة')}">⏱ ${L('Subject timer (no task)', 'تايمر المادة (من غير تاسك)')}</button></div>
+    <section class="card" style="border-color:${color(s)}"><div class="row between"><div class="hd"><h1><span class="dot" style="--c:${color(s)}"></span> ${esc(name(s.name))}</h1>${contentSummary(s, st)}</div>
+      <div class="fin"><span class="sub">${L('Final', 'الفاينال')}: ${fmtDate(s.examDate)}${st.complete ? ` · <b style="color:var(--emerald)">${L('COMPLETED ✓', 'خلصت ✓')}</b>` : ''}</span>
+        <button class="ic stbtn" data-act="stimer" data-id="${s.id}" title="${L('No task: free timer, counts toward this subject', 'من غير تاسك: تايمر حر بيتحسب للمادة')}" aria-label="${L('Subject timer, no task', 'تايمر المادة، من غير تاسك')}">▶</button></div></div>
       <div class="row" style="margin-top:8px">${counts.map(([c, n]) => `<span class="chip">${S.settings.lang === 'ar' ? `${n} ${catName(c)} متبقي` : `${n} ${c}${n > 1 && c !== 'Revision' ? 's' : ''} left`}</span>`).join('') || `<span class="chip">${L('Nothing left', 'مفيش متبقي')}</span>`}
         ${dls.filter(d => d.date >= today()).map(d => `<span class="chip amber">⏰ ${esc(name(d.title))} · ${fmtDate(d.date)}</span>`).join('')}</div></section>
     ${UI.evePreview ? eveExtras([s.id]) : ''}
