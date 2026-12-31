@@ -339,6 +339,9 @@ textarea{resize:vertical}
   .fin .stbtn{margin-top:auto;margin-bottom:auto;}
 }
 @media (max-width:520px) and (min-height:320px){.ic.stbtn{width:36px;height:36px;min-width:36px}.fin{gap:0}}
+
+.task input.ro{opacity:.75;cursor:default;pointer-events:none}
+.ddrow{border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-top:8px;background:var(--surface)}
 </style>
 </head>
 <body>
@@ -1247,11 +1250,14 @@ function folderView() {
   const st = subjectStats(s), open = st.tasks.filter(t => !t.done);
   const counts = CATS.map(c => [c, open.filter(t => t.cat === c).length]).filter(x => x[1]);
   const dls = S.deadlines.filter(d => d.subjectId === s.id);
-  const labs = st.tasks.filter(t => t.cat === 'Lab');
+  const labDlIds = new Set(dls.filter(d => d.kind === 'Lab').map(d => d.id));
+  const labs = st.tasks.filter(t => t.cat === 'Lab' || (t.deadlineId && labDlIds.has(t.deadlineId)));
   const hasLab = labs.length || dls.some(d => d.kind === 'Lab') || s.id === 'electric';
   const labTotal = labs.reduce((a, t) => a + t.hours, 0), labDone = labs.reduce((a, t) => a + (t.done ? t.hours : Math.min(t.hours, PLAN.idx.byTask[t.id] || 0)), 0);
   const labDl = dls.find(d => d.kind === 'Lab' && d.date >= today());
-  const list = st.tasks.filter(t => UI.tab === 'all' || (UI.tab === 'done') === t.done).sort((a, b) => a.order - b.order);
+  const labPast = dls.filter(d => d.kind === 'Lab' && d.date < today()).sort((x, y) => y.date.localeCompare(x.date))[0];
+  const labPct = labPast ? 100 : labTotal ? Math.round(labDone / labTotal * 100) : 0;   // the lab date has passed: the lab is finished
+  const list = st.tasks.slice().sort((a, b) => a.order - b.order);   // the checklist always shows every task, done or not
   const nextBlocks = [];
   for (const d of PLAN.days) for (const b of d.blocks) if (b.subjectId === s.id && nextBlocks.length < 4) nextBlocks.push({ ...b });
   return `<div class="row between"><button data-act="nav" data-view="dash">${L('← Back to Daily Stack', '→ رجوع للرئيسية')}</button>
@@ -1264,18 +1270,18 @@ function folderView() {
     ${UI.evePreview ? eveExtras([s.id]) : ''}
     <div class="two"><section class="card"><h2>${L('Hours breakdown', 'توزيع الساعات')}</h2>${donut(st)}</section>
       <section class="card"><h2>${L('7-day velocity', 'سرعة آخر ٧ أيام')}</h2>${velocity(s, st)}</section></div>
-    ${hasLab ? `<section class="card"><div class="row between"><h2>🧪 ${s.id === 'electric' ? L('Electric Lab', 'معمل الكهرباء') : L('Lab', 'المعمل')}</h2><b class="num">${labTotal ? Math.round(labDone / labTotal * 100) : 0}%</b></div>
-      <div class="meter"><i style="--w:${labTotal ? labDone / labTotal * 100 : 0}%;--c:${color(s)}"></i></div>
-      <div class="sub">${hrs(labTotal - labDone)} ${L('left', 'متبقي')} · ${labs.filter(t => !t.done).length} ${L('items', 'مهام')}${labDl ? ` · ${esc(name(labDl.title))}: <b>${fmtDate(labDl.date)}</b>, ${L('prep must end by', 'التحضير لازم يخلص قبل')} <b>${fmtDate(Engine.addDays(labDl.date, -2))}</b>` : ` · ${L('no lab deadline set', 'مفيش deadline للمعمل')}`}</div></section>` : ''}
+    ${hasLab ? `<section class="card"><div class="row between"><h2>🧪 ${s.id === 'electric' ? L('Electric Lab', 'معمل الكهرباء') : L('Lab', 'المعمل')}</h2><b class="num">${labPct}%</b></div>
+      <div class="meter"><i style="--w:${labPct}%;--c:${color(s)}"></i></div>
+      <div class="sub">${labPast ? L('Lab finished', 'المعمل خلص') : `${labs.filter(t => t.done).length}/${labs.length} ${L('items done', 'مهام خلصت')}`}${labPast ? ` · ✓ ${esc(name(labPast.title))}: <b>${fmtDate(labPast.date)}</b>` : ''}${labPast && !labDl ? '' : labDl ? ` · ${esc(name(labDl.title))}: <b>${fmtDate(labDl.date)}</b>, ${L('prep must end by', 'التحضير لازم يخلص قبل')} <b>${fmtDate(Engine.addDays(labDl.date, -2))}</b>` : ` · ${L('no lab deadline set', 'مفيش deadline للمعمل')}`}</div></section>` : ''}
     <section class="card"><h2>${L('Next sessions', 'الجلسات الجاية')}</h2><div class="stack">${nextBlocks.length ? nextBlocks.map(b => `<div class="muted">${fmtDate(b.date)}</div>${rows([b])}`).join('') : `<div class="muted">${L('Nothing scheduled.', 'مفيش جلسات.')}</div>`}</div></section>
     <section class="card"><div class="row between"><h2>${L('Topic checklist and quick notes', 'قائمة المواضيع والملاحظات')}</h2>
-      <span class="row">${[['open', L('Open', 'المتبقي')], ['done', L('Done', 'الخلصان')], ['all', L('All', 'الكل')]].map(([k, v]) => `<button data-act="tab" data-id="${k}" class="${UI.tab === k ? 'primary' : ''}">${v}</button>`).join('')}</span></div>
+</div>
       <div class="stack" style="margin-top:8px">${list.map(t => `<div class="task ${t.done ? 'donerow' : ''}" style="--c:${color(s)}" data-task="${t.id}">
-        <input type="checkbox" data-change="check" data-id="${t.id}" ${t.done ? 'checked' : ''} aria-label="${esc(name(t.title))}">
+        <input type="checkbox" class="ro" disabled tabindex="-1" ${t.done ? 'checked' : ''} aria-label="${esc(name(t.title))}: ${t.done ? L('done', 'خلصت') : L('open', 'لسه')}" title="${L('Tick tasks from the Daily Stack. This list always keeps everything.', 'علّم على المهام من الرئيسية. القائمة دي بتحتفظ بكل حاجة.')}">
         <div class="info"><div class="title">${t.difficult ? '★ ' : ''}${esc(name(t.title))}</div>
           <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span></div>
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
-        <div class="acts"><button class="ic xdel" data-act="deltask" data-id="${t.id}" title="${L('Remove this task', 'شيل التاسك دي')}" aria-label="${L('Remove this task', 'شيل التاسك دي')}">✕</button>${t.done ? '' : `<button class="ic go" data-act="ttimer" data-id="${t.id}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>`}
+        <div class="acts"><button class="ic xdel" data-act="deltask" data-id="${t.id}" title="${L('Remove this task', 'شيل التاسك دي')}" aria-label="${L('Remove this task', 'شيل التاسك دي')}">✕</button><button class="ic go" data-act="ttimer" data-id="${t.id}" title="${t.done ? L('Revise again with the timer', 'راجعها تاني بالتايمر') : L('Start timer', 'ابدأ التايمر')}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
           ${S.logs.some(l => l.taskId === t.id && l.minutes > 0) || t.done ? `<button class="ic" data-act="tlogs" data-id="${t.id}" title="${L('Logged time: edit date or add minutes', 'الوقت المسجل: عدّل التاريخ أو ضيف دقايق')}" aria-label="${L('Logged time', 'الوقت المسجل')}">⏱</button>` : ''}
           <button class="ic qbtn" data-act="qbank" data-id="${t.id}" title="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}" aria-label="${L('Questions & revision notes', 'أسئلة وملاحظات المراجعة')}">❓${qBadge(t)}</button>
@@ -2252,7 +2258,7 @@ function dayModal(date, editOpen) {
     <div class="stat" style="margin:10px 0"><div class="k">${L('Timer focus', 'تركيز بالتايمر')}</div><div class="v num">${fmtMin(total)}</div>
       <div class="muted">${Object.entries(bySub).map(([id, m]) => esc(name(subjectById(id)?.name)) + ' ' + fmtMin(m)).join(' · ') || L('No timer sessions this day.', 'مفيش جلسات تايمر في اليوم ده.')}</div></div>
     ${list.length ? `<h3>${L('Studied with the timer', 'اللي اتذاكر بالتايمر')}</h3>${list.map(line).join('')}` : ''}
-    ${done.length ? `<h3 style="margin-top:12px">${L('Completed this day', 'اللي خلصته في اليوم ده')}</h3>${done.map(t => `<div style="padding:3px 0">✓ ${esc(name(t.title))} <span class="muted">· ${esc(name(subjectById(t.subjectId)?.name))}</span></div>`).join('')}` : ''}
+    ${done.length ? `<h3 style="margin-top:12px">${L('Completed this day', 'اللي خلصته في اليوم ده')}</h3>${done.map(t => `<div class="row between" style="padding:3px 0;flex-wrap:nowrap;gap:8px"><span style="overflow-wrap:anywhere">✓ ${esc(name(t.title))} <span class="muted">· ${esc(name(subjectById(t.subjectId)?.name))}</span></span><button data-act="doneprev" data-id="${esc(t.id)}" title="${L('Count it on the day before', 'احسبها اليوم اللي قبله')}" style="padding:3px 8px;white-space:nowrap">◀ ${L('Day before', 'اليوم اللي قبله')}</button></div>`).join('')}` : ''}
     ${Object.keys(other).length ? `<h3 style="margin-top:12px">${L('Also logged (not timed)', 'اتسجل كمان (من غير تايمر)')}</h3>${Object.values(other).map(line).join('')}` : ''}
     ${logs.length ? `<details class="logedit" ${editOpen ? 'open' : ''}><summary>✎ ${L('Edit logged sessions (date or minutes)', 'تعديل الجلسات المسجلة (التاريخ أو الدقايق)')}</summary>
       <p class="muted" style="margin:6px 0">${L('Logging by calendar day stays the default. Use this only to move a late-night session back a day, or to add minutes you forgot.', 'التسجيل بيفضل على يوم التقويم. استخدمه بس لو عايز ترجّع جلسة بعد نص الليل ليوم قبله، أو تضيف دقايق نسيتها.')}</p>
@@ -2283,8 +2289,28 @@ function taskTimeModal(taskId) {
   const total = logs.reduce((a, l) => a + l.minutes, 0);
   openModal(`<div class="row between"><h2 style="margin:0">⏱ ${L('Logged time', 'الوقت المسجل')}</h2><button data-act="close" aria-label="${L('Close', 'إغلاق')}">✕</button></div>
     <div class="muted" style="margin:4px 0 10px">${esc(name(t.title))} · <b class="num">${fmtMin(total)}</b> ${L('in total', 'إجمالي')}</div>
+    ${doneDayRow(t)}
     ${logs.length ? logs.map(l => logRow(l, true)).join('') : `<div class="banner">${L('No time is logged for this task yet. Add the minutes you studied as one manual entry:', 'مفيش وقت متسجل للمهمة دي لسه. ضيف الدقايق اللي ذاكرتها كإدخال يدوي واحد:')}
       <div class="row" style="margin-top:8px;gap:8px"><input type="date" id="nm_date" value="${today()}" min="2020-01-01" max="${today()}" style="width:auto"><input type="number" id="nm_min" value="30" min="1" max="720" step="1" style="width:84px"><button class="primary" data-act="lognew" data-id="${taskId}">${L('Add', 'ضيف')}</button></div></div>`}`);
+}
+/* ---------- optional edit of the day a task counts as completed (e.g. ticked at 01:00 but it belongs to the day before) ---------- */
+function doneDayRow(t) {
+  if (!t.done || !(t.doneAt > 1e11)) return '';
+  const cur = Engine.todayStr(new Date(t.doneAt));
+  return `<div class="ddrow"><div class="muted">${L('Completed on', 'اتحسبت خلصانة يوم')} <b>${fmtDate(cur, { weekday: 'short', day: 'numeric', month: 'short' })}</b></div>
+    <div class="row" style="margin-top:6px;gap:8px"><input type="date" id="cd_${esc(t.id)}" value="${cur}" min="2020-01-01" max="${today()}" style="width:auto"><button data-act="donedate" data-id="${esc(t.id)}">${L('Move', 'انقل')}</button><button data-act="doneprev" data-id="${esc(t.id)}">${L('Day before', 'اليوم اللي قبله')}</button></div></div>`;
+}
+function setDoneDay(id, v) {
+  const t = taskById(id);
+  if (!t || !t.done || !(t.doneAt > 1e11)) return;
+  if (!/^\d{4}-\d\d-\d\d$/.test(v || '') || v > today() || v < '2020-01-01') return toast(L('Pick a valid date that is not in the future.', 'اختار تاريخ صحيح مش في المستقبل.'));
+  const old = new Date(t.doneAt), from = Engine.todayStr(old);
+  if (v === from) return toast(L('That is already its day.', 'ده يومها فعلًا.'));
+  const hh = String(old.getHours()).padStart(2, '0'), mm = String(old.getMinutes()).padStart(2, '0');
+  const ts = Math.min(new Date(`${v}T${hh}:${mm}:00`).getTime(), Date.now());
+  if (!(ts > 1e11)) return;
+  mutate(st => { const x = st.tasks.find(a => a.id === id); x.doneAt = ts; touch(x); }, 'donedate');
+  logEditDone(L(`Now counted on ${fmtDate(v)} (was ${fmtDate(from)})`, `بقت بتتحسب يوم ${fmtDate(v)} (كانت ${fmtDate(from)})`));
 }
 function logEditDone(msg) { toast(msg, true); redrawLogCtx(); }
 function moveLogDate(id) {
@@ -2413,14 +2439,14 @@ function finishTimer(completeTask) {
   const per = {}; T.segs.forEach(s => splitByDay(s.s, s.e, per));
   const minutes = Math.round(Object.values(per).reduce((a, b) => a + b, 0) / 60), split = allocMinutes(per, minutes), { taskId, subjectId, mini } = T;
   T = null; saveTimer(); drawTimer();
-  const t = taskId && taskById(taskId), mi = mini && miniById(mini), wasDone = subjectDone(subjectId);
+  const t = taskId && taskById(taskId), mi = mini && miniById(mini), wasDone = subjectDone(subjectId), taskWasDone = !!(t && t.done);
   if (minutes < 1 && !completeTask) return toast(L('Under a minute, nothing logged.', 'أقل من دقيقة، متسجلش حاجة.'));
   mutate(st => {
     for (const [date, m] of Object.entries(split)) if (m >= 1) addLog(st, { date, taskId: t ? taskId : null, subjectId, minutes: m, source: 'timer', rev: !taskId && !mi, label: t ? { en: t.title.en, ar: t.title.ar } : mi ? { en: mi.title.en, ar: mi.title.ar } : undefined, ...(mi ? { mid: mi.id } : {}) });
-    if (completeTask && t) markDone(st, st.tasks.find(x => x.id === taskId));
+    if (completeTask && t && !taskWasDone) markDone(st, st.tasks.find(x => x.id === taskId));
     if (completeTask && mi) completeMini(st, mi.id);
   }, 'timer');
-  if (completeTask) celebrate(subjectId, wasDone);
+  if (completeTask && !taskWasDone) celebrate(subjectId, wasDone);
   toast(L(`Logged ${minutes} min`, `اتسجل ${minutes} دقيقة`), true);
 }
 /* ---------- timer widget: in-app dock (draggable, tucks into an edge notch) and an optional pop-out window ---------- */
@@ -2763,6 +2789,8 @@ function onAction(el) {
     case 'mlogs': miniTimeModal(id); break;
     case 'lognewm': addManualMiniLog(id); break;
     case 'logdate': moveLogDate(id); break;
+    case 'donedate': { const el = $('#cd_' + id); setDoneDay(id, el && el.value); break; }
+    case 'doneprev': { const t = taskById(id); if (t && t.doneAt > 1e11) setDoneDay(id, Engine.addDays(Engine.todayStr(new Date(t.doneAt)), -1)); break; }
     case 'logadd': addLogMinutes(id); break;
     case 'lognew': addManualLog(id); break;
     case 'addapart': { const v = $('#apartPick') && $('#apartPick').value; if (v) { editApart.add(v); drawApart(); } break; }
