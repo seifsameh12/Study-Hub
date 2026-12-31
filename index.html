@@ -342,6 +342,7 @@ textarea{resize:vertical}
 
 .task input.ro{opacity:.75;cursor:default;pointer-events:none}
 .ddrow{border:1px solid var(--line);border-radius:12px;padding:9px 11px;margin-top:8px;background:var(--surface)}
+.chip.fn-studied{color:var(--cyan);border-color:var(--cyan)}.chip.fn-in{color:var(--emerald);border-color:var(--emerald);font-weight:600}
 </style>
 </head>
 <body>
@@ -1276,10 +1277,11 @@ function folderView() {
     <section class="card"><h2>${L('Next sessions', 'الجلسات الجاية')}</h2><div class="stack">${nextBlocks.length ? nextBlocks.map(b => `<div class="muted">${fmtDate(b.date)}</div>${rows([b])}`).join('') : `<div class="muted">${L('Nothing scheduled.', 'مفيش جلسات.')}</div>`}</div></section>
     <section class="card"><div class="row between"><h2>${L('Topic checklist and quick notes', 'قائمة المواضيع والملاحظات')}</h2>
 </div>
-      <div class="stack" style="margin-top:8px">${list.map(t => `<div class="task ${t.done ? 'donerow' : ''}" style="--c:${color(s)}" data-task="${t.id}">
-        <input type="checkbox" class="ro" disabled tabindex="-1" ${t.done ? 'checked' : ''} aria-label="${esc(name(t.title))}: ${t.done ? L('done', 'خلصت') : L('open', 'لسه')}" title="${L('Tick tasks from the Daily Stack. This list always keeps everything.', 'علّم على المهام من الرئيسية. القائمة دي بتحتفظ بكل حاجة.')}">
+      ${list.length ? `<div class="sub" style="margin-top:6px">${L('Final Notes (mind map)', 'الـ Final Notes (mind map)')}: <b>${list.filter(t => t.fnAt).length} / ${list.length}</b> ${L('written · these ticks are for Final Notes only, not daily study', 'اتكتبت · العلامات هنا للـ Final Notes بس، مش للمذاكرة العادية')}</div><div class="meter" style="margin-top:6px"><i style="--w:${list.filter(t => t.fnAt).length / list.length * 100}%;--c:var(--emerald)"></i></div>` : ''}
+      <div class="stack" style="margin-top:8px">${list.map(t => `<div class="task ${t.fnAt ? 'donerow' : ''}" style="--c:${color(s)}" data-task="${t.id}">
+        <input type="checkbox" data-change="fn" data-id="${t.id}" ${t.fnAt ? 'checked' : ''} aria-label="${esc(name(t.title))}: ${L('written in Final Notes', 'اتكتبت في الـ Final Notes')}" title="${L('Tick when this is written in your Final Notes (mind map). Daily study ticks live in the Daily Stack.', 'علّم لما تكتبها في الـ Final Notes (الـ mind map). علامة المذاكرة العادية في الرئيسية.')}">
         <div class="info"><div class="title">${t.difficult ? '★ ' : ''}${esc(name(t.title))}</div>
-          <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span></div>
+          <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span>${t.done ? `<span class="chip fn-studied">${L('Studied ✓', 'اتذاكرت ✓')}</span>` : ''}${t.fnAt ? `<span class="chip fn-in">${L('In Final Notes ✓', 'في الـ Final Notes ✓')}</span>` : ''}</div>
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
         <div class="acts"><button class="ic xdel" data-act="deltask" data-id="${t.id}" title="${L('Remove this task', 'شيل التاسك دي')}" aria-label="${L('Remove this task', 'شيل التاسك دي')}">✕</button><button class="ic go" data-act="ttimer" data-id="${t.id}" title="${t.done ? L('Revise again with the timer', 'راجعها تاني بالتايمر') : L('Start timer', 'ابدأ التايمر')}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
@@ -2824,6 +2826,7 @@ function onChange(el) {
   switch (el.dataset.change) {
     case 'crunch': mutate(st => { st.settings.crunch = el.checked; touch(st.settings); }); break;
     case 'check': toggleTask(id, el.checked); break;
+    case 'fn': mutate(st => { const x = st.tasks.find(a => a.id === id); if (!x) return; if (el.checked) x.fnAt = Date.now(); else delete x.fnAt; touch(x); }, 'fn'); break;
     case 'qsolve': qUpdate(id, q => { q.solved = el.checked; }); break;
     case 'qfile': qPickFile(el); break;
     case 'adhkar': UIP.adhkar = el.checked; saveUIP(); break;
