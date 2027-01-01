@@ -678,6 +678,14 @@ const Engine = (() => {
         day.blocks.push({ key: `rev|${s.id}|${day.date}|${nth}`, taskId: null, subjectId: s.id, date: day.date, hours: h, rev: true, eve, kind: (nth + turn) % 2 ? 'solve' : 'review' });
         budget = q(budget - h); i++;
       }
+      /* one "Final revision" session per subject per day: merge the chunks */
+      const first = {};
+      day.blocks = day.blocks.filter(b => {
+        if (!(b.rev && b.key.startsWith('rev|'))) return true;
+        const f = first[b.subjectId];
+        if (!f) { first[b.subjectId] = b; b.kind = 'final'; return true; }
+        f.hours = q(f.hours + b.hours); return false;
+      });
       turn++;
     }
   }
@@ -1003,7 +1011,7 @@ const UI = { wr: { mode: 'week', off: 0, kind: 'acad' }, range: 14, view: 'dash'
 
 const taskById = id => S.tasks.find(t => t.id === id);
 const blockTitle = b => b.fn ? name((taskById(b.fnId) || { title: { en: '?', ar: '?' } }).title) : b.rev
-  ? (b.kind === 'solve' ? L('Problem solving / past papers', 'حل مسائل وامتحانات سابقة') : L('Smart revision + weak spots', 'مراجعة ذكية ونقط الضعف'))
+  ? 'Final revision'
   : name(taskById(b.taskId).title);
 
 function subjectStats(sub) {
