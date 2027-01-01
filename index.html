@@ -83,6 +83,8 @@ nav button.on{background:var(--surface2);color:var(--ink);border-color:var(--lin
 .folder .name{font-size:17px;font-weight:700}
 .folder.complete>*:not(.stamp){opacity:.42}
 .stamp{position:absolute;inset-inline-end:12px;top:44px;transform:rotate(-12deg);border:2px solid var(--emerald);color:var(--emerald);font-weight:800;border-radius:8px;padding:3px 10px;font-size:13px;letter-spacing:.05em;background:rgba(11,14,20,.85);animation:stamp .5s var(--spring)}
+/* content finished but the exam is still ahead: amber until exam day, then the green COMPLETED stamp */
+.stamp.ready{border-color:var(--amber);color:var(--amber)}
 @keyframes stamp{from{transform:rotate(-12deg) scale(2.4);opacity:0}}
 
 .cols{display:grid;gap:16px;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);align-items:start}
@@ -184,8 +186,8 @@ td,th{text-align:start;padding:5px 8px;border-bottom:1px solid var(--line)}
 #dock.notch .tab{opacity:1;pointer-events:auto;transform:none;transition-delay:.12s,.12s,0s}
 #dock .tab:hover,#dock .tab:focus-visible{width:34px}
 #dock .tab::after{content:"";position:absolute;top:9px;width:8px;height:8px;border-radius:50%;background:transparent}
-#dock .tab[data-state=run]::after{background:var(--emerald);box-shadow:0 0 10px var(--emerald);animation:blink 1.6s ease-in-out infinite}
-#dock .tab[data-state=pause]::after{background:var(--amber)}
+#dock .tab[data-state=run]::after{background:var(--dc,var(--emerald));box-shadow:0 0 10px var(--dc,var(--emerald));animation:blink 1.6s ease-in-out infinite}
+#dock .tab[data-state=pause]::after{background:var(--dc,var(--amber))}
 #dock .tab[data-state=break]::after,#dock .tab[data-state=over]::after{background:var(--cyan);box-shadow:0 0 10px var(--cyan)}
 @keyframes blink{50%{opacity:.35}}
 #dock .clock{font-size:44px;font-weight:750;text-align:center;font-variant-numeric:tabular-nums;line-height:1.1;direction:ltr;margin:6px 0 2px}
@@ -322,11 +324,12 @@ textarea{resize:vertical}
 }
 
 /* subject content summary + task remove button (subject folder only) */
-.hd{display:flex;align-items:flex-start;gap:14px;min-width:0}
+.hd{display:flex;align-items:center;gap:14px;min-width:0}
 .hd h1{line-height:28px}
-.hd .csum{padding-top:1px}
-.csum{font-size:11px;line-height:12.5px;color:var(--mute);white-space:nowrap}
-.csum div{margin:0}
+.hd .csum{padding:0}
+.csum{display:grid;grid-template-columns:auto auto;column-gap:5px;align-items:baseline;font-size:11px;line-height:13px;color:var(--mute);white-space:nowrap}
+.csum b{font-weight:500;text-align:right;font-variant-numeric:tabular-nums}
+.csum span{text-align:left}
 .ic.xdel{color:var(--mute)}
 .ic.xdel:hover{color:var(--red,#f87171)}
 .fin{display:flex;flex-direction:column;align-items:flex-end}
@@ -1226,12 +1229,12 @@ function folders() {
   return `<section class="folders">${S.subjects.map(s => {
     const st = subjectStats(s), left = s.examDate ? Engine.diffDays(today(), s.examDate) : null;
     const lab = st.tasks.filter(t => t.cat === 'Lab' && !t.done).length;
-    return `<button class="card folder ${st.complete ? 'complete' : ''}" style="--c:${color(s)}" data-act="open" data-id="${s.id}">
+    return `<button class="card folder ${st.complete && left !== null && left <= 0 ? 'complete' : ''}" style="--c:${color(s)}" data-act="open" data-id="${s.id}">
       <div class="row between"><span class="name">${esc(name(s.name))}</span><span class="chip ${left !== null && left >= 0 && left <= 2 ? 'red' : ''}">${left === null ? '—' : left < 0 ? L('Exam passed', 'خلص') : left === 0 ? L('Exam today', 'الامتحان النهارده') : L(`${left}d to exam`, `باقي ${left} يوم`)}</span></div>
       <div class="meter"><i style="--w:${st.pct}%;--c:${color(s)}"></i></div>
       <div class="row between"><span class="sub num">${hrs(st.rem)} ${L('left', 'متبقي')}</span><b class="num">${st.pct}%</b></div>
       <div class="muted">${st.tasks.length ? L(`${st.tasks.filter(t => !t.done).length} item${st.tasks.filter(t => !t.done).length === 1 ? '' : 's'} open`, `${st.tasks.filter(t => !t.done).length} مهمة مفتوحة`) : L('No tasks yet', 'مفيش مهام')}${lab ? ` · 🧪 ${lab} ${L('lab', 'معمل')}` : ''}</div>
-      ${st.complete ? `<span class="stamp">${L('COMPLETED ✓', 'خلصت ✓')}</span>` : ''}
+      ${st.complete ? (left !== null && left <= 0 ? `<span class="stamp">${L('COMPLETED ✓', 'خلصت ✓')}</span>` : `<span class="stamp ready">${L('ALL DONE ✓', 'كله خلص ✓')}</span>`) : ''}
     </button>`;
   }).join('')}</section>`;
 }
@@ -1261,7 +1264,7 @@ function dashboard() {
   const planned = d.blocks.reduce((a, b) => a + b.hours, 0);
   const next = PLAN.days.slice(1, 5);
   return `${banners()}${hero()}${folders()}
-  ${eve.length ? `<div class="banner eve"><b>🌙 ${L('Exam Eve Mode', 'وضع ليلة الامتحان')}</b>: ${eve.map(i => esc(name(subjectById(i).name))).join(' + ')}. ${L('Only high-yield work for this exam is shown.', 'بيظهر بس المهم للامتحان ده.')}</div>` : ''}
+  ${eve.length ? `<div class="banner eve"><b>🌙 ${L('Exam Eve Mode', 'وضع ليلة الامتحان')}</b>: ${eve.map(i => esc(name(subjectById(i).name))).join(' + ')}. ${L('Only the important work for this exam is shown.', 'بيظهر بس المهم للامتحان ده.')}</div>` : ''}
   <div class="cols">
     <div class="stack" style="gap:16px">
       <section class="card">
@@ -1294,12 +1297,15 @@ function milestones(subjects, deadlines) {
   return list.map(x => `<div class="row between" style="padding:4px 0;flex-wrap:nowrap"><span class="row grow" style="flex-wrap:nowrap"><span class="dot" style="--c:${x.c}"></span><span class="sub">${esc(x.t)}</span></span><span class="muted">${fmtDate(x.date)} · ${Engine.diffDays(today(), x.date)}${L('d', 'ي')}</span></div>`).join('') || `<div class="muted">${L('Nothing upcoming.', 'مفيش.')}</div>`;
 }
 
+/* checklist tick: written in Final Notes, or (for tasks kept out of Final Notes) simply studied */
+const fnEff = t => !!(t.fnAt || (t.done && !Engine.fnWanted(t)));
+
 /* ---------- subject folder ---------- */
 /* small totals of everything added to the subject, one line per kind (counts all tasks, done or not) */
 function contentSummary(s, st) {
   const lines = CATS.map(c => [c, st.tasks.filter(t => t.cat === c).length]).filter(x => x[1]);
   if (!lines.length) return '';
-  return `<div class="csum" aria-label="${L('Subject content', 'محتوى المادة')}">${lines.map(([c, n]) => `<div>${n} ${S.settings.lang === 'ar' ? catName(c) : c + (n > 1 && c !== 'Revision' ? 's' : '')}</div>`).join('')}</div>`;
+  return `<div class="csum" aria-label="${L('Subject content', 'محتوى المادة')}">${lines.map(([c, n]) => `<b>${n}</b><span>${S.settings.lang === 'ar' ? catName(c) : c + (n > 1 && c !== 'Revision' ? 's' : '')}</span>`).join('')}</div>`;
 }
 function folderView() {
   const s = subjectById(UI.subject);
@@ -1322,7 +1328,7 @@ function folderView() {
     <section class="card" style="border-color:${color(s)}"><div class="row between"><div class="hd"><h1><span class="dot" style="--c:${color(s)}"></span> ${esc(name(s.name))}</h1>${contentSummary(s, st)}</div>
       <div class="fin"><span class="sub">${L('Final', 'الفاينال')}: ${fmtDate(s.examDate)}${st.complete ? ` · <b style="color:var(--emerald)">${L('COMPLETED ✓', 'خلصت ✓')}</b>` : ''}</span>
         <button class="ic stbtn" data-act="stimer" data-id="${s.id}" title="${L('No task: free timer, counts toward this subject', 'من غير تاسك: تايمر حر بيتحسب للمادة')}" aria-label="${L('Subject timer, no task', 'تايمر المادة، من غير تاسك')}">▶</button></div></div>
-      <div class="row" style="margin-top:8px">${st.fnOpen || (Engine.fnWindow(s, today()) && st.fnAll) ? `<span class="chip fn-in fnhead">📝 ${L('Final Notes', 'Final Notes')}: ${st.fnDone} / ${st.fnAll} ${L('written', 'اتكتبت')} · ${st.fnAll - st.fnDone} ${L('left', 'متبقي')}</span>` : counts.map(([c, n]) => `<span class="chip">${S.settings.lang === 'ar' ? `${n} ${catName(c)} متبقي` : `${n} ${c}${n > 1 && c !== 'Revision' ? 's' : ''} left`}</span>`).join('') || `<span class="chip">${L('Nothing left', 'مفيش متبقي')}</span>`}
+      <div class="row" style="margin-top:8px">${st.fnOpen || (Engine.fnWindow(s, today()) && st.fnAll) ? `<span class="chip fn-in fnhead">📝 ${L('Final Notes', 'Final Notes')}: ${st.fnDone} / ${st.fnAll} ${L('written', 'اتكتبت')}${st.fnAll - st.fnDone > 0 ? ` · ${st.fnAll - st.fnDone} ${L('left', 'متبقي')}` : ''}</span>` : counts.map(([c, n]) => `<span class="chip">${S.settings.lang === 'ar' ? `${n} ${catName(c)} متبقي` : `${n} ${c}${n > 1 && c !== 'Revision' ? 's' : ''} left`}</span>`).join('') || `<span class="chip">${L('Nothing left', 'مفيش متبقي')}</span>`}
         ${dls.filter(d => d.date >= today()).map(d => `<span class="chip amber">⏰ ${esc(name(d.title))} · ${fmtDate(d.date)}</span>`).join('')}</div></section>
     ${UI.evePreview ? eveExtras([s.id]) : ''}
     <div class="two"><section class="card"><h2>${L('Hours breakdown', 'توزيع الساعات')}</h2>${donut(st)}</section>
@@ -1333,11 +1339,11 @@ function folderView() {
     <section class="card"><h2>${L('Next sessions', 'الجلسات الجاية')}</h2><div class="stack">${nextBlocks.length ? nextBlocks.map(b => `<div class="muted">${fmtDate(b.date)}</div>${rows([b])}`).join('') : `<div class="muted">${L('Nothing scheduled.', 'مفيش جلسات.')}</div>`}</div></section>
     <section class="card"><div class="row between"><h2>${L('Topic checklist and quick notes', 'قائمة المواضيع والملاحظات')}</h2>
 </div>
-      ${list.length ? `<div class="sub" style="margin-top:6px">${L('Final Notes (mind map)', 'الـ Final Notes (mind map)')}: <b>${list.filter(t => t.fnAt).length} / ${list.length}</b> ${L('written · these ticks are for Final Notes only, not daily study', 'اتكتبت · العلامات هنا للـ Final Notes بس، مش للمذاكرة العادية')}</div><div class="meter" style="margin-top:6px"><i style="--w:${list.filter(t => t.fnAt).length / list.length * 100}%;--c:var(--emerald)"></i></div>` : ''}
-      <div class="stack" style="margin-top:8px">${list.map(t => `<div class="task ${t.fnAt ? 'donerow' : ''}" style="--c:${color(s)}" data-task="${t.id}">
-        <input type="checkbox" data-change="fn" data-id="${t.id}" ${t.fnAt ? 'checked' : ''} aria-label="${esc(name(t.title))}: ${L('written in Final Notes', 'اتكتبت في الـ Final Notes')}" title="${L('Tick when this is written in your Final Notes (mind map). Daily study ticks live in the Daily Stack.', 'علّم لما تكتبها في الـ Final Notes (الـ mind map). علامة المذاكرة العادية في الرئيسية.')}">
+      ${list.length ? `<div class="sub" style="margin-top:6px">${L('Final Notes (mind map)', 'الـ Final Notes (mind map)')}: <b>${list.filter(fnEff).length} / ${list.length}</b> ${L('written · these ticks are for Final Notes only, not daily study', 'اتكتبت · العلامات هنا للـ Final Notes بس، مش للمذاكرة العادية')}</div><div class="meter" style="margin-top:6px"><i style="--w:${list.filter(fnEff).length / list.length * 100}%;--c:var(--emerald)"></i></div>` : ''}
+      <div class="stack" style="margin-top:8px">${list.map(t => `<div class="task ${fnEff(t) ? 'donerow' : ''}" style="--c:${color(s)}" data-task="${t.id}">
+        <input type="checkbox" data-change="fn" data-id="${t.id}" ${fnEff(t) ? 'checked' : ''} ${Engine.fnWanted(t) ? '' : 'disabled'} aria-label="${esc(name(t.title))}: ${L('written in Final Notes', 'اتكتبت في الـ Final Notes')}" title="${Engine.fnWanted(t) ? L('Tick when this is written in your Final Notes (mind map). Daily study ticks live in the Daily Stack.', 'علّم لما تكتبها في الـ Final Notes (الـ mind map). علامة المذاكرة العادية في الرئيسية.') : L('Not part of Final Notes, so it ticks by itself once studied.', 'مش في الـ Final Notes، فبتتعلّم لوحدها أول ما تتذاكر.')}">
         <div class="info"><div class="title">${t.difficult ? '★ ' : ''}${esc(name(t.title))}</div>
-          <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span>${t.done ? `<span class="chip fn-studied">${L('Studied ✓', 'اتذاكرت ✓')}</span>` : ''}${t.fnAt ? `<span class="chip fn-in">${L('In Final Notes ✓', 'في الـ Final Notes ✓')}</span>` : ''}</div>
+          <div class="row" style="gap:6px"><span class="chip">${hrs(t.hours)}</span><span class="chip">${catName(t.cat)}</span><span class="chip">${t.tier === 1 ? L('Tier 1', 'أولوية ١') : L('Tier 2', 'أولوية ٢')}</span>${t.done ? `<span class="chip fn-studied">${L('Studied ✓', 'اتذاكرت ✓')}</span>` : ''}${t.fnAt && Engine.fnWanted(t) ? `<span class="chip fn-in">${L('In Final Notes ✓', 'في الـ Final Notes ✓')}</span>` : ''}</div>
           <input data-change="note" data-id="${t.id}" value="${esc(t.note)}" maxlength="300" placeholder="${L('1-line cheat-sheet note…', 'ملاحظة سطر واحد…')}" style="margin-top:6px"></div>
         <div class="acts"><button class="ic xdel" data-act="deltask" data-id="${t.id}" title="${L('Remove this task', 'شيل التاسك دي')}" aria-label="${L('Remove this task', 'شيل التاسك دي')}">✕</button><button class="ic go" data-act="ttimer" data-id="${t.id}" title="${t.done ? L('Revise again with the timer', 'راجعها تاني بالتايمر') : L('Start timer', 'ابدأ التايمر')}" aria-label="${L('Start timer', 'ابدأ التايمر')}">▶</button>
           <button class="ic" data-act="star" data-id="${t.id}" title="${L('Mark as difficult', 'علّمها صعبة')}">${t.difficult ? '★' : '☆'}</button>
@@ -1402,7 +1408,6 @@ function settingsView() {
       <button data-act="pastemodal">📥 ${L('Paste backup text', 'الصق نص النسخة')}</button>
       <button data-act="import" data-id="merge">⇄ ${L('Import with Smart Merge', 'استيراد ودمج ذكي')}</button>
       <button class="danger" data-act="import" data-id="replace">${L('Import and replace everything', 'استيراد واستبدال الكل')}</button>
-      <label class="switch"><input type="checkbox" data-change="minisync" ${miniSyncOn() ? 'checked' : ''}>${L('Include Mini Tasks in export and merge', 'ضمّ المهام الصغيرة في التصدير والدمج')}</label>
       <button data-act="ics">📅 ${L('Export to Calendar (.ics)', 'تصدير للتقويم (.ics)')}</button>
       <button data-act="baseline">${L('Restart pace tracking from today', 'ابدأ حساب السرعة من النهارده')}</button>
       <button data-act="sample">${L('Reload sample data', 'رجّع البيانات التجريبية')}</button>
@@ -1918,7 +1923,7 @@ function addManualMiniLog(id) {
 }
 
 /* ---------- backups: Mini Tasks can be left out of an export or a merge (a device-only choice) ---------- */
-const miniSyncOn = () => UIP.miniSync !== false;
+const miniSyncOn = () => true; // Mini Tasks always travel with export / merge
 function exportData() { if (miniSyncOn()) return S; const { mini, ...rest } = S; return rest; }
 function miniImportGate(data, mode) { if (!miniSyncOn()) data.mini = mode === 'replace' ? (S.mini || []).map(m => ({ ...m })) : undefined; }
 
@@ -2580,7 +2585,7 @@ function timerHTML(kind) {
       ${T.mode === 'custom' ? `<label style="margin-top:8px">${L('Minutes', 'دقايق')}<input type="number" min="1" max="240" value="${T.custom}" data-change="tcustom"></label>` : ''}
       <div class="row between" style="margin-top:8px"><button class="danger" data-act="tdiscard">${L('Discard session', 'تجاهل الجلسة')}</button></div>
       <p class="muted" style="margin-top:8px">${L('The dock stays inside this tab or app window. Pop-out opens a separate small browser window; other programs can still cover it, because browsers cannot keep a window above other apps.', 'التايمر ده جوه التاب أو نافذة التطبيق. Pop-out بيفتح نافذة متصفح صغيرة لوحدها، وبرامج تانية ممكن تغطيها لأن المتصفح مبيقدرش يثبّت نافذة فوق باقي البرامج.')}</p>` : ''}</div>
-    <button class="tab" data-act="tpane" data-state="" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">${side === 'r' ? '‹' : '›'}</span></button>`;
+    <button class="tab" data-act="tpane" data-state="" style="${s ? `--dc:${color(s)}` : ''}" aria-expanded="${T.pane !== 'notch'}" aria-label="${L('Open focus timer', 'افتح تايمر التركيز')}"><span class="arr">${side === 'r' ? '‹' : '›'}</span></button>`;
 }
 
 function paintAll() {
@@ -2917,7 +2922,6 @@ function onChange(el) {
     case 'qsolve': qUpdate(id, q => { q.solved = el.checked; }); break;
     case 'qfile': qPickFile(el); break;
     case 'adhkar': UIP.adhkar = el.checked; saveUIP(); break;
-    case 'minisync': UIP.miniSync = el.checked; saveUIP(); break;
     case 'wstart': UIP.weekStart = +v; saveUIP(); UI.wr.off = 0; render(); break;
     case 'spread': mutate(st => { st.settings.spread = el.checked; touch(st.settings); }); break;
     case 'note': if (taskById(id).note !== v.trim()) mutate(st => { const t = st.tasks.find(x => x.id === id); t.note = v.trim(); t.noteClearedAt = t.note ? undefined : Date.now(); touch(t); }, 'note', true); break;
